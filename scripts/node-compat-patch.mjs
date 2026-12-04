@@ -213,7 +213,9 @@ export const MATCHERS = {
   // the wrapper itself is only known by its _cc_bin local and its fallback.
   p8: (node, _sourceType, code) => {
     if (node.type !== 'FunctionDeclaration') return false;
-    if (node.params.length < 2 || node.params.length > 4) return false;
+    // No upper bound on arity: 2.1.336 added a fifth (defaulted) parameter,
+    // and the body markers below are what identify the wrapper.
+    if (node.params.length < 2) return false;
     const body = code.slice(node.start, node.end);
     return body.includes('_cc_bin') && body.includes('command') && body.includes('return[');
   },
