@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { installVmLauncher, ENTRY_MODULE } from '../scripts/fork-patches.mjs';
+import { installVmLauncher, patchForkTree, ENTRY_MODULE, RUNTIME_MODULE } from '../scripts/fork-patches.mjs';
 
 // ──────────────────────────────────────────────
 //  F1: the launcher gives the main process vm.SourceTextModule, which
@@ -28,7 +28,9 @@ before(async () => {
   root = await mkdtemp(join(tmpdir(), 'cc-fork-launcher-'));
   await writeFile(join(root, 'package.json'), '{"type":"module"}');
   await writeFile(join(root, 'cli.js'), ENTRY);
-  await installVmLauncher({ extractDir: root, entryRel: 'cli.js' });
+  // fork-runtime.mjs imports the polyfill first; a stub stands in for it.
+  await writeFile(join(root, 'bun-polyfill.mjs'), 'globalThis.__forkPolyfillLoaded = true;\n');
+  await patchForkTree({ extractDir: root, entryRel: 'cli.js', passes: [] });
 });
 after(() => rm(root, { recursive: true, force: true }));
 
@@ -74,6 +76,11 @@ test('F1: a restart that still lacks the class fails loudly instead of looping',
   assert.equal(status, 1);
   assert.equal(out, null);
   assert.match(stderr, /SourceTextModule is still missing/);
+});
+
+test('F1: fork-runtime.mjs loads the polyfill before the entry', async () => {
+  assert.equal(await readFile(join(root, RUNTIME_MODULE), 'utf8'),
+    '// Written by scripts/fork-patches.mjs.\nimport "./bun-polyfill.mjs";\n');
 });
 
 test('F1: patching the same tree twice is refused', async () => {
