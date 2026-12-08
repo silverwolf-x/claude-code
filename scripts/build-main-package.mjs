@@ -55,7 +55,9 @@ export async function buildMainPackage({
     dependencies: {
       ws: '^8.18.0',
       yaml: '^2.7.0',
-      undici: '^7.3.0',
+      // 7.10 added ProxyAgent's proxyTunnel, which templates/fork-fetch-proxy.mjs
+      // sets so http origins get an absolute-form request, not CONNECT.
+      undici: '^7.10.0',
       semver: '^7.6.3',
       'node-pty': '^1.1.0',
       // Backs Bun.TOML, which has no Node equivalent — see the polyfill.

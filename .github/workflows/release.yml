@@ -255,12 +255,9 @@ jobs:
         timeout-minutes: 5
         run: node scripts/verify-runtime.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
 
-      # Added by the settings-proxy work; absent until that lands here.
-      - name: Check the settings proxy
-        run: |
-          if [ -f scripts/verify-settings-proxy.mjs ]; then
-            node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
-          fi
+      # A proxy set in settings must carry the model request (fork pass F3).
+      - name: Settings proxy
+        run: node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
 
   release:
     needs: [check, native, test, verify]
