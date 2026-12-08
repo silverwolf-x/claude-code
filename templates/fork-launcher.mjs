@@ -29,6 +29,9 @@ async function start() {
     // Children the session starts with a plain `node cli.js` must be free to
     // restart in turn, so the marker does not outlive this check.
     delete process.env[REEXEC];
+    // The fork's runtime shims (written by scripts/fork-patches.mjs), then
+    // the bundle itself.
+    await import('./fork-runtime.mjs');
     await import('./cli-entry.js');
     return;
   }
