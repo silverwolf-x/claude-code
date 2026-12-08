@@ -164,6 +164,7 @@ Details, switches and caveats for each are in [`patcher/README.md`](patcher/READ
 | Id | What it does |
 |---|---|
 | F1 | The package's `cli.js` is a launcher, and the bundle's entry sits beside it as `cli-entry.js`. Since 2.1.327 plugin hooks modules are scanned in the main process with `vm.SourceTextModule`, which Node only has under `--experimental-vm-modules`. Without it, every hooks module containing a `/` is refused. When the class is missing, the launcher restarts Node with the flag: `execve` on POSIX, so the PID stays the same, and a child with inherited stdio on Windows (about 40 ms more at startup) |
+| F2 | Dynamic Workflows on Node, **opt-in**. The four Bun-detector gates (admission, warm-up, availability, compile) refuse on Node with `unsupported_runtime`. With `CLAUDE_CODE_NODE_UNSAFE_WORKFLOWS=1` they pass; without it they behave exactly as upstream ships. Off by default because workflow scripts run in `node:vm`, which Node documents as not a security mechanism, so only enable it for workflows you trust. After [y-cruce/claude-code](https://github.com/y-cruce/claude-code) 16c7f9d |
 
 ## Releases
 
