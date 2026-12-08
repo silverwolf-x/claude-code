@@ -45,21 +45,28 @@ async function start() {
   // replaces the process before its experimental-feature warning, which is
   // only printed on the next tick, gets the chance to appear.
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
-    process.execve(process.execPath, [process.argv0, ...args], env);
-    return;
+    try {
+      process.execve(process.execPath, [process.argv0, ...args], env);
+      return;
+    } catch (error) {
+      // Not fatal: a child process does the same job, with its own PID.
+      console.error(`claude: execve failed (${error.message}); starting a child process instead`);
+    }
   }
 
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
   const { constants } = await import('node:os');
   const child = spawn(process.execPath, args, { argv0: process.argv0, env, stdio: 'inherit' });
-  // The console delivers Ctrl+C, Ctrl+Break and close to both processes, so
-  // the child already has them; listening keeps this one alive meanwhile.
-  // SIGTERM reaches only this process and is passed on.
-  const windows = process.platform === 'win32';
-  const signals = windows ? ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  // Signals from the terminal (Ctrl+C, Ctrl+Break, hangup) reach the whole
+  // console or process group, so the child already has them; listening only
+  // keeps this process alive meanwhile. SIGTERM is aimed at this PID alone
+  // and is passed on.
+  const signals = process.platform === 'win32'
+    ? ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']
+    : ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const forward = (signal) => {
-    if (!windows || signal === 'SIGTERM') child.kill(signal);
+    if (signal === 'SIGTERM') child.kill(signal);
   };
   for (const signal of signals) process.on(signal, forward);
   const [code, signal] = await once(child, 'exit');
