@@ -202,6 +202,11 @@ jobs:
       run:
         shell: bash
     steps:
+      # Only the scripts the smoke steps below run, not the packages they check.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+
       # Windows runners keep npm's global prefix and cache on C:, a slow disk;
       # writing the bundle's ~1500 files there was most of the install.
       # RUNNER_TEMP sits on the fast work disk.
@@ -236,6 +241,26 @@ jobs:
           claude --help > help.txt
           head -5 help.txt
           claude mcp list
+
+      # --version, --help and mcp list never reach the code that broke a
+      # release once: since 2.1.327 plugin hooks modules are scanned in the main
+      # process with vm.SourceTextModule, which Node only has under
+      # --experimental-vm-modules, and every module with a "/" in it was refused
+      # while all three commands above still passed. This starts the installed
+      # package as a user does, in a pty on an empty home (script(1) on Linux,
+      # the package's node-pty on Windows, whose launcher takes another path
+      # there), and checks the welcome screen and that a plugin hooks module
+      # with a regex and a division loads and runs. Nothing is sent to the API.
+      - name: Smoke-test a fresh start and a plugin hooks module
+        timeout-minutes: 5
+        run: node scripts/verify-runtime.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
+
+      # Added by the settings-proxy work; absent until that lands here.
+      - name: Check the settings proxy
+        run: |
+          if [ -f scripts/verify-settings-proxy.mjs ]; then
+            node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
+          fi
 
   release:
     needs: [check, native, test, verify]
