@@ -157,6 +157,14 @@ Upgrading the package replaces patched files. The picker remembers what was
 applied and offers it again — one keypress puts it back.
 Details, switches and caveats for each are in [`patcher/README.md`](patcher/README.md).
 
+## Fork additions
+
+`scripts/fork-patches.mjs` runs after the upstream split-ESM pass and holds what this fork adds. It lives in its own files so the weekly rebase onto upstream does not conflict. A patch that finds its marker but cannot place its edit fails the build.
+
+| Id | What it does |
+|---|---|
+| F1 | The package's `cli.js` is a launcher, and the bundle's entry sits beside it as `cli-entry.js`. Since 2.1.327 plugin hooks modules are scanned in the main process with `vm.SourceTextModule`, which Node only has under `--experimental-vm-modules`. Without it, every hooks module containing a `/` is refused. When the class is missing, the launcher restarts Node with the flag: `execve` on POSIX, so the PID stays the same, and a child with inherited stdio on Windows (about 40 ms more at startup) |
+
 ## Releases
 
 `.github/workflows/release.yml` builds a version on demand (`workflow_dispatch`), publishes the platform packages plus the main package to npm, and attaches the tarballs to a GitHub release. A failed platform publish fails the job rather than leaving the main package pointing at versions that were never published.

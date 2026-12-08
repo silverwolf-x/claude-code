@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import semver from 'semver';
 import { patchFile } from './node-compat-patch.mjs';
 import { patchSplitEsm, formatScanReport } from './esm-chunk-patch.mjs';
+import { patchForkTree, formatForkReport } from './fork-patches.mjs';
 import { buildPlatformPackage } from './build-platform-package.mjs';
 import { buildMainPackage } from './build-main-package.mjs';
 import { verifyNodeCompat } from './verify-node-compat.mjs';
@@ -287,6 +288,7 @@ export async function fetchAndProcess({
       }
       console.log(`  ✓ ${platform} — ${st.specifiers.toLocaleString()} specifiers, ` +
         `${st.literals} runtime paths, ${st.nodeFetch} node-fetch, ${st.importMeta} import.meta, ${st.leftover} leftover`);
+      console.log(formatForkReport(await patchForkTree({ extractDir, entryRel, version })));
       extractions[platform] = { extractDir, entryRel, binPath };
     } else {
       // Single-CJS: one file in, one patched file out.
