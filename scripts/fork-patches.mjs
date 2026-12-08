@@ -6,6 +6,8 @@ import { workflowsPass } from './fork/workflows.mjs';
 import { headlessChannels } from './fork/headless-channels.mjs';
 import { fetchProxy } from './fork/fetch-proxy.mjs';
 
+import { codeMode } from './fork/code-mode.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const TEMPLATES = join(__dirname, '..', 'templates');
 
@@ -48,6 +50,7 @@ export const FORK_PASSES = [
   workflowsPass,
   headlessChannels,
   fetchProxy,
+  codeMode,
 ];
 
 // F1: the real entry moves aside and a launcher takes its name, so the bin

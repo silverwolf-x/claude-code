@@ -88,7 +88,7 @@ export async function buildMainPackage({
         'node-fetch-compat.mjs', 'src/', 'vendor/',
         // scripts/fork-patches.mjs: the bundle's entry behind the launcher,
         // fork-runtime.mjs and the runtime shims it imports.
-        'cli-entry.js', 'fork-*.mjs',
+        'cli-entry.js', 'fork-*.mjs', 'fork-*.cjs',
       ] : []),
     ],
   };
