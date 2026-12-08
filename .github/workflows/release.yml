@@ -264,6 +264,7 @@ jobs:
         run: node scripts/verify-runtime.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
 
       # A proxy set in settings must carry the model request (fork pass F3).
+      # A build that skipped F3 passes this step with a warning.
       - name: Settings proxy
         run: node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
 

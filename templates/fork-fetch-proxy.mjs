@@ -25,9 +25,12 @@
 //   proxy.url        ProxyAgent uri; credentials in it become Basic auth
 //   proxy.headers    sent to the proxy. A Proxy-Authorization one is passed as
 //                    the agent's `token`, which wins over credentials in the URL
-//   tls              requestTls, i.e. applies to the TLS session with the
-//                    origin inside the tunnel. A proxy that is itself https
-//                    is verified with Node's default trust (NODE_EXTRA_CA_CERTS)
+//   tls              requestTls, the TLS session with the origin inside the
+//                    tunnel; and, when the proxy url is https:, proxyTls as
+//                    well, the TLS session with the proxy. The bundle sets
+//                    both meanings at once: its https egress proxy route
+//                    sends `tls: { ...tls, rejectUnauthorized: true }`, and
+//                    a CA in that tls must verify the proxy too
 //   respectNoProxy   absent/false: the proxy is used whatever NO_PROXY says.
 //                    The bundle already applies NO_PROXY before it attaches a
 //                    proxy, and sets `false` for the one proxy that must
@@ -89,14 +92,16 @@ export function noProxyMatches(url, noProxy = process.env.no_proxy ?? process.en
 function describeRoute(proxy, tls) {
   const spec = typeof proxy === 'object' && !(proxy instanceof URL) ? proxy : { url: proxy };
   if (spec.url == null || spec.url === '') throw new TypeError('fetch: the proxy option has no url');
+  const uri = String(spec.url);
   return {
     respectNoProxy: spec.respectNoProxy,
     route: {
-      uri: String(spec.url),
+      uri,
       // Headers lowercases the names and takes a plain object, an array of
       // pairs or another Headers alike.
       headers: Object.fromEntries(new Headers(spec.headers ?? undefined)),
       requestTls: tls ? { ...tls } : undefined,
+      proxyTls: tls && URL.parse(uri)?.protocol === 'https:' ? { ...tls } : undefined,
     },
   };
 }
@@ -131,6 +136,7 @@ export function createProxyFetch(originalFetch, { loadProxyAgent = loadUndiciPro
       headers,
       token,
       requestTls: route.requestTls,
+      proxyTls: route.proxyTls,
       proxyTunnel: false,
     });
     agents.push({ route, dispatcher });
