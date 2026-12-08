@@ -161,6 +161,32 @@ test('F5: the pass reports each site once and rewrites only the chunks that hold
     '// Written by scripts/fork-patches.mjs.\nimport "./bun-polyfill.mjs";\nimport "./fork-repl-transpiler.mjs";\n');
 });
 
+// Shapes a later release may move to: longer chains around the detector, an
+// imported first operand in the switch guard (as 2.1.337's `he` could be),
+// and a switch guard that starts with the detector.
+const RESHAPED = [
+  ['longer active and prime chains', (rt) => rt
+    .replace('if(!ty()||!h())return!1;', 'if(!ty()||!h()||!c6a())return!1;')
+    .replace('if(ty()&&v()!==!1)', 'if(ty()&&v()!==!1&&c6a())')],
+  ['an imported call ahead of the detector in the switch guard', (rt) => rt
+    .replace('import{ty}from"./chunk-bun.js";', 'import{ty,Wy}from"./chunk-bun.js";')
+    .replace('function g6a(){return he()&&ty()', 'function g6a(){return Wy()&&ty()')],
+  ['a switch guard with no leading operand', (rt) => rt
+    .replace('function g6a(){return he()&&ty()', 'function g6a(){return ty()')],
+];
+for (const [name, reshape] of RESHAPED) {
+  test(`F5: finds the Bun detector with ${name}`, async () => {
+    const rt = reshape(RUNTIME);
+    assert.notEqual(rt, RUNTIME, 'the fixture changed');
+    const { root, result } = await makeTree({ ...BASE, 'chunk-rt.js': rt });
+    assert.equal(result.report.find(({ id }) => id === 'F5').summary, 'admission 1, engine 1, runtime checks 1/1/1 (active/prime/switch)');
+    const patched = await readFile(join(root, 'chunk-rt.js'), 'utf8');
+    // Every wrapped call is ty(), never another import.
+    assert.equal(patched.split(`||${CODE_MODE_OPT_IN})`).length - 1, 3);
+    assert.equal(patched.split(`(ty()||${CODE_MODE_OPT_IN})`).length - 1, 3);
+  });
+}
+
 test('F5: the pass is registered', () => {
   assert.ok(FORK_PASSES.includes(codeMode));
   assert.equal(codeMode.id, 'F5');
@@ -197,7 +223,8 @@ const BROKEN = [
   ['no active check', { 'chunk-rt.js': RUNTIME.replace('if(!ty()||!h())return!1;', 'if(!h())return!1;') }, null, /expected 1 Code Mode active site, patched 0/],
   ['no prime', { 'chunk-rt.js': RUNTIME.replace('if(ty()&&v()!==!1)', 'if(v()!==!1)') }, null, /expected 1 Code Mode prime site, patched 0/],
   ['no switch guard', { 'chunk-rt.js': RUNTIME.replace('he()&&ty()&&!qus()&&(d??S())&&Osr()&&c6a()', 'he()&&!qus()&&Osr()&&c6a()') }, null, /expected 1 Code Mode switch site, patched 0/],
-  ['two Bun detectors', { 'chunk-rt.js': RUNTIME.replace('import{ty}from"./chunk-bun.js";', 'import{ty,Wy}from"./chunk-bun.js";').replace('function g6a(){return he()&&ty()', 'function g6a(){return he()&&Wy()') }, null, /different imports/],
+  ['two Bun detectors', { 'chunk-rt.js': RUNTIME.replace('import{ty}from"./chunk-bun.js";', 'import{ty,Wy}from"./chunk-bun.js";').replace('if(ty()&&v()!==!1)', 'if(Wy()&&v()!==!1)') }, null, /different imports/],
+  ['a switch guard calling another import', { 'chunk-rt.js': RUNTIME.replace('import{ty}from"./chunk-bun.js";', 'import{ty,Wy}from"./chunk-bun.js";').replace('function g6a(){return he()&&ty()', 'function g6a(){return he()&&Wy()') }, null, /expected 1 Code Mode switch site, patched 0/],
   ['2.1.334+ without the markers the checks hide behind', { 'chunk-rt.js': without(RUNTIME, 'const note="no start-up call (primeReplEngineCheck) had made it";') }, '2.1.337', /expected 1 Code Mode (active|prime|switch) site, patched 0/],
 ];
 for (const [name, replaced, version, error] of BROKEN) {
