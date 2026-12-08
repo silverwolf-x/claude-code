@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { codeMode } from './fork/code-mode.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const TEMPLATES = join(__dirname, '..', 'templates');
 
@@ -33,6 +35,7 @@ export const TEMPLATES = join(__dirname, '..', 'templates');
 
 // Registered fork passes, applied in order after F1.
 export const FORK_PASSES = [
+  codeMode,
 ];
 
 // F1: the real entry moves aside and a launcher takes its name, so the bin
