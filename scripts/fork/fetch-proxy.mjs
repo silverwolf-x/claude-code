@@ -14,7 +14,9 @@ import * as acorn from 'acorn';
 //  shape `getProxyFetchOptions` has today, `{ proxy: url | { url, headers } }`.
 //  If a release moves to something else (a dispatcher of its own, a renamed
 //  export), the shim would sit unused, or double up, and nothing would say so.
-//  The pass fails the build in that case instead.
+//  The pass throws in that case instead: the pass and its shim are skipped
+//  with a warning, or the build fails under FORK_PATCHES_STRICT=1 (see
+//  scripts/fork-patches.mjs).
 //
 //  The export is `Jd as getProxyFetchOptions` in one chunk and the function is
 //  defined in another, under a minified name that changes each release, so the

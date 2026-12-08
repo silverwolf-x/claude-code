@@ -61,7 +61,7 @@ describe('F3 wrapper: building the dispatcher', () => {
     await fetch('https://example.test/x', { method: 'POST', signal, proxy: 'http://proxy.test:3128' });
     assert.equal(agents.length, 1);
     assert.deepEqual(agents[0].opts, {
-      uri: 'http://proxy.test:3128', headers: {}, token: undefined, requestTls: undefined, proxyTunnel: false,
+      uri: 'http://proxy.test:3128', headers: {}, token: undefined, requestTls: undefined, proxyTls: undefined, proxyTunnel: false,
     });
     assert.deepEqual(calls[0].init, { method: 'POST', signal, dispatcher: agents[0] });
     assert.equal(calls[0].input, 'https://example.test/x');
@@ -97,6 +97,20 @@ describe('F3 wrapper: building the dispatcher', () => {
     await fetch('https://example.test/', { proxy: 'http://proxy.test:3128', tls });
     assert.deepEqual(agents[0].opts.requestTls, tls);
     assert.notEqual(agents[0].opts.requestTls, tls);
+    // An http proxy has no TLS session of its own.
+    assert.equal(agents[0].opts.proxyTls, undefined);
+  });
+
+  test('an https proxy gets the tls as proxyTls too', async () => {
+    // The bundle's https egress proxy route: tls meant for the proxy hop.
+    const { fetch, agents } = harness();
+    const tls = { ca: Buffer.from('pem'), rejectUnauthorized: true };
+    await fetch('https://example.test/', { proxy: { url: 'https://egress.test:8443', headers: {} }, tls });
+    assert.deepEqual(agents[0].opts.proxyTls, tls);
+    assert.deepEqual(agents[0].opts.requestTls, tls);
+    assert.notEqual(agents[0].opts.proxyTls, agents[0].opts.requestTls);
+    await fetch('https://example.test/', { proxy: 'https://egress.test:8443' });
+    assert.equal(agents[1].opts.proxyTls, undefined);
   });
 });
 

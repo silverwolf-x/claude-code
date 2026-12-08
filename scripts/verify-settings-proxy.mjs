@@ -24,7 +24,7 @@ import { createServer as createHttpServer, request as httpRequest } from 'node:h
 import { createServer as createHttpsServer } from 'node:https';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const host = '127.0.0.1';
@@ -34,6 +34,18 @@ if (!cliArg) {
   process.exit(2);
 }
 const cli = resolve(cliArg);
+
+// A build whose F3 pass was skipped ships without the shim, by the policy in
+// scripts/fork-patches.mjs, and must not be held back here either: the skip
+// was already reported at build time. fork-runtime.mjs itself is written by
+// F1, which never skips, so a missing one is an error.
+const forkRuntime = await readFile(join(dirname(cli), 'fork-runtime.mjs'), 'utf8');
+if (!forkRuntime.includes('"./fork-fetch-proxy.mjs"')) {
+  const why = 'F3 was skipped at build time: fork-runtime.mjs does not load fork-fetch-proxy.mjs';
+  console.log(`skipped: ${why}`);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::warning title=Settings proxy not checked::${why}`);
+  process.exit(0);
+}
 
 const MESSAGE = {
   id: 'msg_proxy_smoke', type: 'message', role: 'assistant', model: 'claude-sonnet-4-6', stop_reason: 'end_turn',
