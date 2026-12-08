@@ -26,5 +26,8 @@
   "overrides": {
     "js-cookie": ">=3.0.7",
     "brace-expansion": "2.1.4"
+  },
+  "devDependencies": {
+    "undici": "^7.10.0"
   }
 }

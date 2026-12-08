@@ -218,6 +218,12 @@ jobs:
         with:
           node-version: '24'
 
+      # Only the smoke test below; checked out before the artifact lands.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/verify-settings-proxy.mjs
+          sparse-checkout-cone-mode: false
+
       - name: Download artifact
         uses: actions/download-artifact@v8
         with:
@@ -236,6 +242,10 @@ jobs:
           claude --help > help.txt
           head -5 help.txt
           claude mcp list
+
+      # A proxy set in settings must carry the model request (fork pass F3).
+      - name: Settings proxy
+        run: node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
 
   release:
     needs: [check, native, test, verify]
