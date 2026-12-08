@@ -185,7 +185,7 @@ export const workflowsPass = {
     const patched = new Map();
     for (const [rel, list] of edits) {
       const code = insertAll(parsed.get(rel).code, list);
-      parse(code); // a splice that broke the chunk must fail the build here
+      parse(code); // a splice that broke the chunk must throw here, not ship
       patched.set(rel, code);
     }
     for (const [rel, code] of patched) ctx.write(rel, code);
