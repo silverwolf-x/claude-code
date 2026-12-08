@@ -2,6 +2,7 @@ import { readFile, readdir, rename, writeFile, chmod, copyFile } from 'node:fs/p
 import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { headlessChannels } from './fork/headless-channels.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const TEMPLATES = join(__dirname, '..', 'templates');
@@ -33,6 +34,7 @@ export const TEMPLATES = join(__dirname, '..', 'templates');
 
 // Registered fork passes, applied in order after F1.
 export const FORK_PASSES = [
+  headlessChannels,
 ];
 
 // F1: the real entry moves aside and a launcher takes its name, so the bin

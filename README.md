@@ -164,6 +164,7 @@ Details, switches and caveats for each are in [`patcher/README.md`](patcher/READ
 | Id | What it does |
 |---|---|
 | F1 | The package's `cli.js` is a launcher, and the bundle's entry sits beside it as `cli-entry.js`. Since 2.1.327 plugin hooks modules are scanned in the main process with `vm.SourceTextModule`, which Node only has under `--experimental-vm-modules`. Without it, every hooks module containing a `/` is refused. When the class is missing, the launcher restarts Node with the flag: `execve` on POSIX, so the PID stays the same, and a child with inherited stdio on Windows (about 40 ms more at startup) |
+| F4 | In headless mode (`-p`, stream-json) a plugin reload installs MCP clients while no turn is running, and a client's channel notification handlers were only registered at the next turn, so a channel's startup probes timed out. A second subscription next to the headless clients-change one registers the channel handler for every client on each change. Anchored on the handler's log string and the `registerChannelHandler` property, identifiers read from the AST; after y-cruce/claude-code a7f10d8, f7767c1 |
 
 ## Releases
 
