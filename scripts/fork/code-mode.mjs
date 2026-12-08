@@ -81,16 +81,25 @@ function returnsLiteral(node, value) {
 // what its function does with the engine check, not by a minified name:
 //   active  if(X){if(!bun()||...)return ...; ...isEngineCheckDone...}
 //   prime   if(X){if(bun()&&...){...doesEngineResultHold...engineCheckResult...}}
-//   switch  return X&&bun()&&...&&guard()&&..., guard reading commandNetworkListsOffered
+//   switch  return X&&bun()&&...&&guard()&&..., guard reading commandNetworkListsOffered;
+//           bun is the import the active and prime checks call
+// Each `if` test may chain more operands; the detector is the leftmost one.
 function runtimeCalls(code, ast) {
   const calls = { active: [], prime: [], switch: [] };
+  const switchCandidates = [];
   const source = (node) => code.slice(node.start, node.end);
   const imported = new Set(ast.body.filter((node) => node.type === 'ImportDeclaration')
     .flatMap((node) => node.specifiers.filter((s) => s.type === 'ImportSpecifier').map((s) => s.local.name)));
   const functions = ast.body.filter((node) => node.type === 'FunctionDeclaration');
   const networkGuards = new Set(functions.filter((fn) => source(fn).includes('.commandNetworkListsOffered')).map((fn) => fn.id.name));
+  const isDetectorCall = (node) => isBareCall(node) && imported.has(node.callee.name);
   const add = (site, call) => {
-    if (isBareCall(call) && imported.has(call.callee.name)) calls[site].push(call);
+    if (isDetectorCall(call)) calls[site].push(call);
+  };
+  // `a op b op c` parses as `(a op b) op c`: the first operand is at the far left.
+  const leftmost = (node, operator) => {
+    while (node.type === 'LogicalExpression' && node.operator === operator) node = node.left;
+    return node;
   };
 
   for (const fn of functions) {
@@ -101,25 +110,37 @@ function runtimeCalls(code, ast) {
           if (inner.type !== 'IfStatement') continue;
           const { test } = inner;
           if (test.type !== 'LogicalExpression') continue;
-          if (test.operator === '||' && test.left.type === 'UnaryExpression' && test.left.operator === '!' &&
+          const first = leftmost(test, test.operator);
+          if (test.operator === '||' && first.type === 'UnaryExpression' && first.operator === '!' &&
               inner.consequent.type === 'ReturnStatement' && fnSource.includes('isEngineCheckDone')) {
-            add('active', test.left.argument);
+            add('active', first.argument);
           }
           const innerSource = source(inner);
           if (test.operator === '&&' && innerSource.includes('doesEngineResultHold') && innerSource.includes('engineCheckResult')) {
-            add('prime', test.left);
+            add('prime', first);
           }
         }
       }
-      if (statement.type !== 'ReturnStatement') continue;
+      if (statement.type !== 'ReturnStatement' || statement.argument === null) continue;
       const operands = [];
       let part = statement.argument;
-      while (part?.type === 'LogicalExpression' && part.operator === '&&') {
+      while (part.type === 'LogicalExpression' && part.operator === '&&') {
         operands.unshift(part.right);
         part = part.left;
       }
-      if (operands.some((operand) => networkGuards.has(operand.callee?.name))) add('switch', operands[0]);
+      operands.unshift(part);
+      // Every imported bare call ahead of the guard, with or without a
+      // leading `X&&`: 2.1.337 reads `he()&&ty()&&...&&guard()` and both are
+      // imports. The one that is the detector is settled below.
+      const guard = operands.findIndex((operand) => networkGuards.has(operand.callee?.name));
+      if (guard > 0) switchCandidates.push(operands.slice(0, guard).filter(isDetectorCall));
     }
+  }
+  // The detector is the import the active and prime checks call. Without
+  // them no switch site is taken, and the pass fails on their counts.
+  const detectors = new Set([...calls.active, ...calls.prime].map((call) => call.callee.name));
+  for (const candidates of switchCandidates) {
+    for (const call of candidates) if (detectors.has(call.callee.name)) calls.switch.push(call);
   }
   const bindings = new Set(Object.values(calls).flat().map((call) => call.callee.name));
   if (bindings.size > 1) {
