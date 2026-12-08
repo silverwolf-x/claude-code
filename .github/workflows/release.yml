@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      dry_run:
+        description: 'Build, test and smoke-test only: no GitHub Release, no CHANGELOG commit (any branch, any version)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -35,6 +40,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VERSION: ${{ inputs.version }}
           FORCE: ${{ inputs.force }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           VERSION="${INPUT_VERSION#v}"
           if [ -z "$VERSION" ]; then
@@ -47,7 +53,9 @@ jobs:
           else
             echo "Manual: ${VERSION}"
           fi
-          if [ "$FORCE" != "true" ] && \
+          # A dry run publishes nothing, so an existing release is no reason
+          # to stop it.
+          if [ "$FORCE" != "true" ] && [ "$DRY_RUN" != "true" ] && \
              gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" &>/dev/null; then
             echo "::notice::v${VERSION} is already released; nothing to do (tick force to rebuild)"
             exit 0
@@ -261,7 +269,7 @@ jobs:
 
   release:
     needs: [check, native, test, verify]
-    if: needs.check.outputs.version != ''
+    if: needs.check.outputs.version != '' && !inputs.dry_run
     runs-on: ubuntu-latest
     permissions:
       contents: write
