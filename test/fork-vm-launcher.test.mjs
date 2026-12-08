@@ -1,0 +1,81 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { installVmLauncher, ENTRY_MODULE } from '../scripts/fork-patches.mjs';
+
+// ──────────────────────────────────────────────
+//  F1: the launcher gives the main process vm.SourceTextModule, which
+//  2.1.327+ needs to scan plugin hooks modules before they load.
+// ──────────────────────────────────────────────
+
+// Stands in for the bundle's entry: reports what the process it runs in has.
+const ENTRY = `#!/usr/bin/env node
+import vm from 'node:vm';
+console.log(JSON.stringify({
+  stm: typeof vm.SourceTextModule,
+  args: process.argv.slice(2),
+  argv1: process.argv[1],
+  marker: process.env.CLAUDE_CODE_FORK_VM_REEXEC ?? null,
+}));
+process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
+`;
+
+let root;
+before(async () => {
+  root = await mkdtemp(join(tmpdir(), 'cc-fork-launcher-'));
+  await writeFile(join(root, 'package.json'), '{"type":"module"}');
+  await writeFile(join(root, 'cli.js'), ENTRY);
+  await installVmLauncher({ extractDir: root, entryRel: 'cli.js' });
+});
+after(() => rm(root, { recursive: true, force: true }));
+
+const run = (args = [], { env = {}, nodeArgs = [] } = {}) => {
+  const res = spawnSync(process.execPath, [...nodeArgs, join(root, 'cli.js'), ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_CODE_FORK_VM_REEXEC: '', ...env },
+  });
+  return { ...res, out: res.stdout.trim() ? JSON.parse(res.stdout.trim()) : null };
+};
+
+test('F1: the entry moves aside and the launcher takes its name', async () => {
+  assert.equal(await readFile(join(root, ENTRY_MODULE), 'utf8'), ENTRY);
+  assert.match(await readFile(join(root, 'cli.js'), 'utf8'), /^#!\/usr\/bin\/env node\n/);
+});
+
+test('F1: a plain node start reaches the entry with SourceTextModule', () => {
+  const { status, stderr, out } = run(['a', 'b c', '--flag']);
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, '');
+  assert.equal(out.stm, 'function');
+  assert.deepEqual(out.args, ['a', 'b c', '--flag']);
+  // Background sessions respawn process.argv[1]: it must stay the launcher.
+  assert.equal(out.argv1, join(root, 'cli.js'));
+  // Children the session starts must be free to restart again.
+  assert.equal(out.marker, null);
+});
+
+test('F1: the exit status of the restarted process is passed through', () => {
+  const { status, stderr } = run([], { env: { FIXTURE_EXIT: '7' } });
+  assert.equal(status, 7, stderr);
+});
+
+test('F1: started with the flag already, the entry runs in this process', () => {
+  const { status, stderr, out } = run(['x'], { nodeArgs: ['--experimental-vm-modules', '--disable-warning=ExperimentalWarning'] });
+  assert.equal(status, 0, stderr);
+  assert.equal(out.stm, 'function');
+  assert.deepEqual(out.args, ['x']);
+});
+
+test('F1: a restart that still lacks the class fails loudly instead of looping', () => {
+  const { status, stderr, out } = run([], { env: { CLAUDE_CODE_FORK_VM_REEXEC: '1' } });
+  assert.equal(status, 1);
+  assert.equal(out, null);
+  assert.match(stderr, /SourceTextModule is still missing/);
+});
+
+test('F1: patching the same tree twice is refused', async () => {
+  await assert.rejects(installVmLauncher({ extractDir: root, entryRel: 'cli.js' }), /patched twice/);
+});
