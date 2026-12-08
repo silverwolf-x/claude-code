@@ -29,8 +29,8 @@ export const TEMPLATES = join(__dirname, '..', 'templates');
 //  release, and each adds something upstream's Node port lacks, so one of
 //  them falling out of step must not hold back the weekly release: the pass
 //  is skipped whole — none of its edits and not its runtime shim, never a
-//  partial patch — and the skip is reported as [SKIP], plus a GitHub Actions
-//  warning annotation when running there. FORK_PATCHES_STRICT=1 turns skips
+//  partial patch — and the skip is reported as `[!!] <id> … SKIPPED — <why>`,
+//  plus a GitHub Actions warning annotation when running there. FORK_PATCHES_STRICT=1 turns skips
 //  back into failures, for local work on a pass.
 //
 //  A pass object:
@@ -69,6 +69,12 @@ export async function installVmLauncher({ extractDir, entryRel }) {
   await writeFile(entryPath, await readFile(LAUNCHER_TEMPLATE, 'utf8'));
   await chmod(entryPath, 0o755);
   return { launcher: entryRel, entry: ENTRY_MODULE };
+}
+
+// Puts the entry back over the launcher.
+async function uninstallVmLauncher({ extractDir, entryRel }) {
+  const entryPath = join(extractDir, entryRel);
+  await rename(join(dirname(entryPath), ENTRY_MODULE), entryPath);
 }
 
 // fork-runtime.mjs: loaded by the launcher right before the entry, in the
@@ -127,7 +133,13 @@ export async function patchForkTree({
     try {
       summary = await pass.run(ctx);
     } catch (error) {
-      if (strict) throw error;
+      if (strict) {
+        // Nothing is written before every pass has run, so F1's rename is
+        // the tree's only change: undo it, and the same tree can be patched
+        // again once the pass is fixed.
+        await uninstallVmLauncher({ extractDir, entryRel });
+        throw error;
+      }
       report.push({ id: pass.id, title: pass.title, status: 'SKIP', summary: error.message });
       continue;
     }

@@ -66,6 +66,12 @@ test('FORK_PATCHES_STRICT turns a skip into a build failure', async () => {
     patchForkTree({ extractDir: root, entryRel: 'cli.js', passes: [halfDone, good], strict: true }),
     /FX: expected one gate/,
   );
+  // The tree is as it was, so it can be patched again once the pass is fixed.
+  assert.equal(await readFile(join(root, 'cli.js'), 'utf8'), 'import"./chunk-a.js";\n');
+  assert.equal(await readFile(join(root, 'chunk-b.js'), 'utf8'), 'export const b=2;\n');
+  await assert.rejects(readFile(join(root, 'cli-entry.js')), { code: 'ENOENT' });
+  const r = await patchForkTree({ extractDir: root, entryRel: 'cli.js', passes: [good], strict: true });
+  assert.deepEqual(r.written, ['chunk-b.js']);
 });
 
 test('on GitHub Actions a skip becomes a warning annotation', async () => {
