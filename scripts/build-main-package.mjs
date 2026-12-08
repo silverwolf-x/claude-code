@@ -86,6 +86,9 @@ export async function buildMainPackage({
         'chunk-*.js', 'bun-polyfill.mjs', 'bun-image-compat.cjs',
         'bun-sharp-compat.cjs', 'bun-transpiler-compat.cjs',
         'node-fetch-compat.mjs', 'src/', 'vendor/',
+        // scripts/fork-patches.mjs: the bundle's entry behind the launcher,
+        // fork-runtime.mjs and the runtime shims it imports.
+        'cli-entry.js', 'fork-*.mjs',
       ] : []),
     ],
   };
