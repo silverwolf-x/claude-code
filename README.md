@@ -159,7 +159,7 @@ Details, switches and caveats for each are in [`patcher/README.md`](patcher/READ
 
 ## Fork additions
 
-`scripts/fork-patches.mjs` runs after the upstream split-ESM pass and holds what this fork adds. It lives in its own files so the weekly rebase onto upstream does not conflict. A patch that finds its marker but cannot place its edit fails the build.
+`scripts/fork-patches.mjs` runs after the upstream split-ESM pass and holds what this fork adds. It lives in its own files so the weekly rebase onto upstream does not conflict. F1 failing stops the build. F2 and later passes follow minified shapes that move with upstream releases. When one no longer matches, that pass is skipped whole, with none of its edits and no runtime shim, so a release still ships without that one addition. The build log marks it `[!!] … SKIPPED`, and GitHub Actions shows a warning on the run. `FORK_PATCHES_STRICT=1` makes a skip fail the build instead.
 
 | Id | What it does |
 |---|---|
