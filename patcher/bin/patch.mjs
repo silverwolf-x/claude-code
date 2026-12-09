@@ -171,6 +171,10 @@ function printReport(install, report, { check }) {
     }
   }
 
+  for (const f of report.parseFailures ?? []) {
+    err(`${f.file}: could not be parsed, its sites were not searched — ${f.message}`);
+  }
+
   if (report.scanned.length === 0) {
     if (report.alreadyApplied.length > 0) console.log(`\nNothing to do — all selected patches are applied\n`);
     return;

@@ -9,12 +9,14 @@
   "sites": [
     {
       "id": "transport",
-      "description": "The adapter, inserted ahead of the connector it stands in for. Self-contained rather than imported: the chunk it lands in is chosen by content, so its path is not something the patch can name.\n\nThe connector is told apart by its OAuth log line and the linear16 encoding it requests. It used to be told apart by reading VOICE_STREAM_BASE_URL, but by 2.1.302 that variable is read through the environment table, so the name no longer appears in the function.",
+      "description": "The adapter, inserted ahead of the connector it stands in for. Self-contained rather than imported: the chunk it lands in is chosen by content, so its path is not something the patch can name.\n\nThe connector is told apart by its OAuth log line and the linear16 encoding it requests. It used to be told apart by reading VOICE_STREAM_BASE_URL, but by 2.1.302 that variable is read through the environment table, so the name no longer appears in the function.\n\nBy 2.1.337 the connector takes a fourth parameter (a proxy override for the 407 retry) and is wrapped by an exported three-parameter function that calls it, so the arity is a lower bound. The wrapper names neither string, so the connector is still the only match.",
       "marker": "[voice_stream] No OAuth token available",
       "match": {
         "node": "FunctionDeclaration",
         "where": {
-          "params.length": 3
+          "params.length": {
+            "gte": 3
+          }
         },
         "contains": [
           "No OAuth token available",
@@ -38,7 +40,9 @@
       "match": {
         "node": "FunctionDeclaration",
         "where": {
-          "params.length": 3
+          "params.length": {
+            "gte": 3
+          }
         },
         "contains": [
           "No OAuth token available",

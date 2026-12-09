@@ -164,6 +164,9 @@ export function App({ install }) {
         if (report.markerOnly.length > 0) {
           say(['  ! ', { color: 'yellow' }], `${report.markerOnly.length} site(s) found their marker but matched nothing — shape may have drifted`);
         }
+        for (const f of report.parseFailures ?? []) {
+          say(['  ✗ ', { color: 'red' }], `${f.file}: could not be parsed, its sites were not searched — ${f.message}`);
+        }
         for (const v of report.verify) say(['  ✗ ', { color: 'red' }], `${v.id}: verification failed — ${v.problems.join('; ')}`);
         if (dryRun) {
           say(['  ', {}], report.applied.length

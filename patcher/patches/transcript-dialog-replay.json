@@ -10,7 +10,7 @@
       "sites": [
         {
           "id": "factory",
-          "description": "The dialog channel factory: a zero-argument function returning an object with subscribe/reply/request that mints `dialog-<n>` ids. A second Map is declared alongside the existing pending map to hold the events themselves — the existing one stores resolvers, which cannot be replayed.\n\nThe pending map is read out of the first declaration by position, but the position is also asserted in `where`: if upstream reorders those bindings the site stops matching rather than capturing the wrong name, which is the failure mode worth having.",
+          "description": "The dialog channel factory: a zero-argument function returning an object with subscribe/reply/request that mints `dialog-<n>` ids. A second Map is declared alongside the existing pending map to hold the events themselves — the existing one stores resolvers, which cannot be replayed.\n\nThe pending map is read out of the first declaration by position, but the position is also asserted in `where`: if upstream reorders those bindings the site stops matching rather than capturing the wrong name, which is the failure mode worth having.\n\nIdentifiers in the subscribe test are `[\\w$]+`, not `\\w+`: from 2.1.337 the minifier hands out names such as `$e`, and `subscribe($e){Se+=1` no longer matched.",
           "marker": "dialog-",
           "match": {
             "node": "FunctionDeclaration",
@@ -19,7 +19,7 @@
               "body.body.0.declarations.3.init.type": "NewExpression",
               "body.body.0.declarations.3.init.callee.name": "Map"
             },
-            "contains": "/subscribe\\(\\w+\\)\\{\\w+\\+=1/",
+            "contains": "/subscribe\\([\\w$]+\\)\\{[\\w$]+\\+=1/",
             "has": [
               { "node": "Property", "where": { "key.name": "reply" } },
               { "node": "Property", "where": { "key.name": "request" } }

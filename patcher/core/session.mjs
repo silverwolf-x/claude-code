@@ -82,7 +82,7 @@ function resolveIds(install, ids) {
 
 function emptyReport(dryRun) {
   return {
-    dryRun, pulled: new Map(), alreadyApplied: [], scanned: [], markerOnly: [],
+    dryRun, pulled: new Map(), alreadyApplied: [], scanned: [], markerOnly: [], parseFailures: [],
     assets: [], written: [], originals: null, verify: [], applied: [],
   };
 }
@@ -120,6 +120,9 @@ export async function applyPatches(install, ids, { dryRun = false, onEvent = () 
     onEvent({ type: 'scanned', patch, result });
   }
   report.markerOnly = ctx.markerOnly;
+  // A candidate that failed to parse is otherwise indistinguishable from
+  // drift: its sites report "not found", with the real cause dropped.
+  report.parseFailures = ctx.parseFailures;
 
   const usable = report.scanned.filter((s) => s.result.ok);
   if (usable.length === 0) return report;
