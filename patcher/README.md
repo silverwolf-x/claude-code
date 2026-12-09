@@ -54,21 +54,52 @@ is set, so applying them is harmless on its own.
 | `transcript-dialog-replay` | Permission dialogs raised under Ctrl+O are no longer lost | — | high |
 | `unlock-ultracode` | `/effort ultracode` on models that only advertise max effort | — | high |
 | `enable-voice-mode` | Voice mode without claude.ai OAuth, plus a row in `/config` | — | high |
-| `voice-asr-backend` | Transcribe through the bundled cometix-asr addon | on by default; `CLAUDE_CODE_ASR=0` to opt out | high |
+| `voice-asr-backend` | Transcribe through the bundled cometix-asr addon (ByteDance Doubao cloud ASR, not on-device) | on by default; `CLAUDE_CODE_ASR=0` to opt out | high |
 | `computer-use` | Computer Use without Max/Pro or the feature flag | env `CLAUDE_CODE_COMPUTER_USE=1` | high |
 
-Environment switches work from the shell or from the `env` block of
-`~/.claude/settings.json`, which is applied before any of them are read:
+### Environment variables
 
-```json
+Every variable below exists only because of these patches; stock Claude Code
+ignores them. Set them in the shell or in the `env` block of
+`~/.claude/settings.json`, which is applied before any of them are read. Each
+does nothing unless its patch is applied.
+
+```jsonc
 {
   "env": {
-    "CLAUDE_CODE_COMPUTER_USE": "1",
+    // context-limit: context window in tokens, for every model. Only a
+    // positive finite number counts; unset, the normal resolution applies.
     "CLAUDE_CODE_CONTEXT_LIMIT": "400000",
-    "CLAUDE_CLASSIFIER_MODEL": "claude-haiku-4-5-20251001"
+
+    // classifier-model: the model auto mode uses to classify tool calls.
+    // Unset or empty: the conversation's own model, as upstream.
+    "CLAUDE_CLASSIFIER_MODEL": "claude-haiku-4-5-20251001",
+
+    // computer-use: "1" lifts the Max/Pro check and the server flag in
+    // front of Computer Use. Any other value, or unset: upstream gating.
+    "CLAUDE_CODE_COMPUTER_USE": "1",
+
+    // voice-asr-backend: "0" sends voice through the stock Anthropic
+    // voice_stream transport, which needs a claude.ai login. Any other value,
+    // or unset: the cometix-asr addon.
+    "CLAUDE_CODE_ASR": "0",
+
+    // voice-asr-backend: path of a JSONL file that records each voice
+    // session event by event (addon events, preview merging, what reached
+    // the host). For diagnosing a transcript that goes missing. Unset: off.
+    "COMETIX_ASR_TRACE_FILE": "C:/Users/me/cometix-asr-trace.jsonl",
+
+    // Read by the cometix-asr addon, not the patch: a registered device id.
+    // Set, the addon neither registers at log.snssdk.com nor writes a cache.
+    // Unset, it registers once and caches the id in
+    // ~/.cache/cometix-asr/did.json. A made-up id fails auth.
+    "COMETIX_DID": "<device id from did.json>"
   }
 }
 ```
+
+The comments make this example JSONC; `settings.json` takes plain JSON, so
+leave them out of the real file.
 
 ### cleanup-period
 
@@ -275,12 +306,44 @@ Replaces the WebSocket voice transport with the cometix-asr addon. Audio —
 16 kHz mono 16-bit PCM, as captured — goes to the addon, and transcripts come
 back through the host's own callbacks, including live interim text.
 
+**Transcription is not on-device.** The addon presents itself as ByteDance's
+Doubao IME (an Android client) and streams the audio to its cloud ASR,
+`wss://frontier-audio-ime-ws.doubao.com`. What it replaces is Anthropic's
+voice_stream, so no claude.ai login is needed, but the audio still leaves the
+machine. Two hosts must be reachable:
+
+| Host | When |
+|---|---|
+| `log.snssdk.com` | First use only: device registration. The id is cached in `~/.cache/cometix-asr/did.json`. |
+| `frontier-audio-ime-ws.doubao.com` | Every session. |
+
+Ad-block rule sets (such as sukka's reject list, used by many Clash/mihomo
+profiles) reject `log.snssdk.com`. A TUN-mode proxy applies the rule to direct
+connections too, so the addon cannot route around it. Registration then fails
+on every press, and after three failures in ten seconds the host pauses voice:
+"Voice input is failing repeatedly and has been paused". To fix it, let
+`log.snssdk.com` through once (for example, set a `PASS`-capable reject group
+to `PASS`) and register, then block it again. To keep the id out of
+`~/.cache`, register under a throwaway home and put the id in `COMETIX_DID`;
+with that set, the addon neither registers nor writes `did.json`:
+
+```bash
+T=$(mktemp -d) && HOME=$T USERPROFILE=$T node -e "console.log(require('<install>/vendor/cometix-asr').ensureDid(true))"; rm -rf "$T"
+```
+
+The id alone is enough: a session with only `COMETIX_DID` set (no cache, no
+`COMETIX_IID`) passes auth.
+
 - The addon is installed to `vendor/cometix-asr` beside the entry. Only the
   binary for the running platform is copied (darwin-arm64, darwin-x64,
   linux-x64-gnu, win32-x64-msvc are available); `restore` removes it.
-- `CLAUDE_CODE_ASR=0` switches back to the stock transport.
-- `COMETIX_ASR_TRACE_FILE=/path/trace.jsonl` records the session event by
-  event, for diagnosing a transcript that goes missing.
+- A failure is reported as `Voice stream error: cometix-asr: <reason>`:
+  the registration failure above, or the require error when the addon does
+  not load.
+- The addon takes `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` from the
+  environment.
+- The env switches (`CLAUDE_CODE_ASR`, `COMETIX_ASR_TRACE_FILE`, `COMETIX_DID`)
+  are listed under [Environment variables](#environment-variables).
 
 Binary provenance is in `assets/cometix-asr/PROVENANCE.txt`.
 

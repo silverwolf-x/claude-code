@@ -9,25 +9,48 @@ async function __ccppAsrConnect(e, t) {
 // into one CommonJS bundle, so require and __dirname were simply in scope.
 // Since 2.1.242 it lands in an ESM chunk where neither exists, hence the
 // prelude — the addon is a .node binary and has to go through a real require.
+//
+// Not on-device: the addon streams the audio to ByteDance's Doubao IME cloud
+// ASR (wss://frontier-audio-ime-ws.doubao.com). On first use it registers a
+// device id at log.snssdk.com, cached in ~/.cache/cometix-asr/did.json.
+// Ad-block rule sets commonly reject that host; startSession then throws.
+//
+// Failure contract: report through e.onError(..., {fatal:true}) and return a
+// closed stub, never null. The host reads null as "no OAuth token" and
+// replaces the real error with "voice mode needs a claude.ai account · /login".
 const {createRequire:__ccppCreateRequire}=await import("node:module");
 const require=__ccppCreateRequire(import.meta.url);
 const __dirname=require("path").dirname(require("url").fileURLToPath(import.meta.url));
 /* CC voice bridge: cumulative Preview + one final result for the whole hold */
 const _path=require("path"),_fs=require("fs");
+const __closedStub={send(){},finalize(){return Promise.resolve("ws_already_closed")},close(){},isConnected(){return false}};
+function __fail(message,code){
+  // Not wrapped: if the host's onError throws, this function rejects and the
+  // host reports "Voice connection failed" and logs the exception.
+  e.onError("cometix-asr: "+message+" · CLAUDE_CODE_ASR=0 uses the stock transport",{fatal:true,connectFailureCode:code});
+  return __closedStub;
+}
+function __startFailureMessage(err){
+  const s=String(err&&err.message||err);
+  if(/device_register/.test(s))return "device registration failed: log.snssdk.com unreachable (a proxy or ad-block rule may reject it); allow that host once, or set COMETIX_DID";
+  // Drop query strings: the addon's URLs carry a long device fingerprint.
+  return s.replace(/\?[^\s)]*/g,"").split(String.fromCharCode(10))[0].slice(0,200);
+}
+const __loadErrors=[];
 function __loadCometixAsr(){
-  const tryLoad=(p)=>{try{if(!p)return null;const m=require(p);if(m&&typeof m.startSession==="function")return m}catch{}return null};
-  const dirs=[];
-  try{dirs.push(_path.join(__dirname,"vendor","cometix-asr"))}catch{}
-  for(const dir of dirs){
-    if(!dir||!_fs.existsSync(dir))continue;
-    let m=tryLoad(_path.join(dir,"index.js"));if(m)return m;
-    m=tryLoad(dir);if(m)return m;
-    try{for(const f of _fs.readdirSync(dir).filter(x=>x.startsWith("libcometix-asr")&&x.endsWith(".node"))){m=tryLoad(_path.join(dir,f));if(m)return m}}catch{}
-  }
+  const tryLoad=(p)=>{
+    try{const m=require(p);if(m&&typeof m.startSession==="function")return m;__loadErrors.push(_path.basename(p)+": no startSession export")}
+    catch(err){__loadErrors.push(_path.basename(p)+": "+String(err&&err.message||err).split(String.fromCharCode(10))[0])}
+    return null;
+  };
+  const dir=_path.join(__dirname,"vendor","cometix-asr");
+  if(!_fs.existsSync(dir)){__loadErrors.push(dir+" does not exist");return null}
+  let m=tryLoad(_path.join(dir,"index.js"));if(m)return m;
+  for(const f of _fs.readdirSync(dir).filter(x=>x.startsWith("libcometix-asr")&&x.endsWith(".node"))){m=tryLoad(_path.join(dir,f));if(m)return m}
   return null;
 }
 const __asr=__loadCometixAsr();
-if(!__asr){try{e.onError("cometix-asr vendor missing startSession",{fatal:true,connectFailureCode:"cometix_asr_missing"})}catch{}return null}
+if(!__asr)return __fail("addon failed to load: "+__loadErrors.join("; "),"cometix_asr_missing");
 let __handle=null,__connected=false,__finalized=false,__closed=false,__readyFired=false;
 let __finalText="",__previewText="",__previewBase="",__livePiece="";
 let __previewAcceptedAt=0;
@@ -38,7 +61,7 @@ const __traceId=String(process.pid)+"-"+String(Date.now())+"-"+Math.random().toS
 const __traceStartedAt=Date.now();
 let __traceLastAt=__traceStartedAt,__traceSeq=0,__traceWriteFailed=false;
 function __trace(kind,data){
-  if(!__traceFile)return;
+  if(!__traceFile||__traceWriteFailed)return;
   const now=Date.now();
   const row={
     schema:1,traceId:__traceId,seq:++__traceSeq,
@@ -54,8 +77,10 @@ function __trace(kind,data){
     _fs.appendFileSync(__traceFile,line+String.fromCharCode(10),"utf8");
   }catch(err){
     if(!__traceWriteFailed){
+      // Was v(...), the 2.1.241 logger; in later chunks v is an unrelated
+      // binding, so the failure went nowhere. Warn once, then stop tracing.
       __traceWriteFailed=true;
-      try{if(typeof v==="function")v("[cometix_asr_trace] write failed: "+String(err))}catch{}
+      process.emitWarning("COMETIX_ASR_TRACE_FILE: write failed, tracing stopped: "+String(err));
     }
   }
 }
@@ -344,8 +369,7 @@ function __startLive(){
 }
 try{__startLive()}catch(err){
   __trace("addon.start.error",{error:String(err)});
-  try{e.onError(String(err),{fatal:true,connectFailureCode:"cometix_start_failed"})}catch(callbackErr){__trace("cc.onError.error",{error:String(callbackErr)})}
-  return null;
+  return __fail(__startFailureMessage(err),"cometix_start_failed");
 }
 return __api;
 }

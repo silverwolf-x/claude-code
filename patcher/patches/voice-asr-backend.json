@@ -1,7 +1,7 @@
 {
   "id": "voice-asr-backend",
   "title": "Transcribe voice through the bundled cometix-asr addon",
-  "description": "Replaces the WebSocket voice transport with the cometix-asr addon, so audio is transcribed on the machine instead of streamed to Anthropic. The addon is installed into vendor/cometix-asr beside the entry from patcher/assets; when it is absent the patch reports a load error rather than silently falling back, since the stock path would send the audio off-box.\n\nAudio is signed 16-bit little-endian PCM at 16 kHz mono — what the host already captures, and what feedPcm expects.",
+  "description": "Replaces the WebSocket voice transport with the cometix-asr addon, which streams the audio to ByteDance's Doubao IME cloud ASR (wss://frontier-audio-ime-ws.doubao.com) instead of Anthropic's voice_stream, so no claude.ai login is needed. Transcription is not on-device. On first use the addon registers a device id at log.snssdk.com and caches it in ~/.cache/cometix-asr/did.json; ad-block rule sets often reject that host, and voice then fails until it is allowed once or COMETIX_DID is set. The addon is installed into vendor/cometix-asr beside the entry from patcher/assets; when it is absent or does not load, the patch reports why rather than silently falling back to the stock transport, which needs a claude.ai login.\n\nAudio is signed 16-bit little-endian PCM at 16 kHz mono — what the host already captures, and what feedPcm expects.",
   "risk": "high",
   "requires": [
     "enable-voice-mode"
@@ -34,7 +34,7 @@
     },
     {
       "id": "divert",
-      "description": "Divert to the local adapter before the connector touches credentials — a refresh here would prompt for a login that local transcription has no use for. CLAUDE_CODE_ASR=0 restores the stock WebSocket path.\n\nThe host awaits this function and only checks that it resolved to something, so returning a different transport is transparent to it.",
+      "description": "Divert to the local adapter before the connector touches credentials — a refresh here would prompt for a login that the cometix-asr path has no use for. CLAUDE_CODE_ASR=0 restores the stock WebSocket path.\n\nThe host awaits this function and only checks that it resolved to something, so returning a different transport is transparent to it. It reads null as \"no OAuth token\" and shows a /login hint, so the adapter returns a closed stub on failure, never null.",
       "sameFileAs": "transport",
       "marker": "[voice_stream] No OAuth token available",
       "match": {
