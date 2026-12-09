@@ -123,6 +123,17 @@ export const PATCH_SITES = [
     marker: '{module:',
     expect: 'required',
   },
+  {
+    id: 'P12-ripgrep',
+    matcher: 'p12',
+    description: 'ripgrep resolver (USE_BUILTIN_RIPGREP, embedded argv0:"rg")',
+    // The embedded config literal, as minified. Present from at least
+    // v2.1.241 through v2.1.337 on win32 and linux. Required: without the
+    // site the bundled rg ships unused, which is how 2.1.332+ regressed
+    // unnoticed on Windows.
+    marker: 'argv0:"rg"',
+    expect: 'required',
+  },
 ];
 
 // P9 is a plain string replace with no AST shape, so it is tracked separately

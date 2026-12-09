@@ -3,6 +3,6 @@ dist/
 output/
 *.tgz
 .DS_Store
-.tmp/
+tmp/
 native/target/
 native/dist/
