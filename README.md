@@ -150,7 +150,7 @@ node bin/patch.mjs apply --all     # or: apply <id...>, remove <id...>, restore
 | `chrome-local-socket` | Claude in Chrome over the local native host, not the cloud bridge |
 | `unlock-ultracode` | `/effort ultracode` on models that only advertise max effort |
 | `enable-voice-mode` | Voice mode without claude.ai OAuth, plus a Voice mode row in `/config` |
-| `voice-asr-backend` | Transcription through the bundled cometix-asr addon |
+| `voice-asr-backend` | Transcription through the bundled cometix-asr addon: ByteDance Doubao cloud ASR, not on-device (`CLAUDE_CODE_ASR=0` opts out) |
 | `computer-use` | `CLAUDE_CODE_COMPUTER_USE=1` enables Computer Use without Max/Pro (interactive sessions, macOS) |
 
 Upgrading the package replaces patched files. The picker remembers what was
@@ -168,6 +168,32 @@ Details, switches and caveats for each are in [`patcher/README.md`](patcher/READ
 | F4 | In headless mode (`-p`, stream-json) a plugin reload installs MCP clients while no turn is running, and a client's channel notification handlers were only registered at the next turn, so a channel's startup probes timed out. A second subscription next to the headless clients-change one registers the channel handler for every client on each change. Anchored on the handler's log string and the `registerChannelHandler` property, identifiers read from the AST; after y-cruce/claude-code a7f10d8, f7767c1 |
 | F3 | A proxy set in Claude Code's settings now carries its requests on Node. The bundle computes the proxy per request (settings, env, proxy auth helper) and passes it to Bun's fetch as `proxy: url \| { url, headers }`, an option Node's fetch silently drops, so those requests went out direct. `templates/fork-fetch-proxy.mjs` wraps `globalThis.fetch` before the bundle starts and turns the option into an undici `ProxyAgent`: one agent per route (the four most recently used are kept, older ones are closed), absolute-form for `http:` origins and `CONNECT` for `https:`, `respectNoProxy: true` honours `NO_PROXY`. When the proxy URL is itself `https:`, the request's `tls` options also apply to the TLS session with the proxy. The pass reads `getProxyFetchOptions` across chunks. If it stops returning `{ proxy: { url, headers } }`, the pass and its shim are skipped with a warning; under `FORK_PATCHES_STRICT=1` the build fails instead. `node scripts/verify-settings-proxy.mjs <installed cli.js>` checks the result against the real bundle with a mock API and local proxies; the release `verify` job runs it, and passes it with a warning when F3 was skipped. Not covered: `tls` without a proxy (mTLS, custom CA for direct requests) and `unix` (`ANTHROPIC_UNIX_SOCKET`), which Node's fetch also ignores |
 | F5 | Code Mode (2.1.323+) on Node, **opt-in** with `CLAUDE_CODE_NODE_UNSAFE_CODE_MODE=1`. Upstream admits the REPL tool only on its native Bun build: the runtime gate asks whether Bun is a standalone executable, the engine check loads `bun:jsc`, and since 2.1.334 three more checks (active, engine prime, `/clear` switch) call a Bun detector. With the variable set those five accept Node; without it each answers as before. `Bun.Transpiler` gets the `replMode` the REPL compiles its scripts with (top-level bindings persist across calls, top-level `await`, last expression returned), parsed by a copy of acorn shipped as `fork-acorn.cjs` and read on first use. **Node's `vm` is not a security boundary: a REPL script can escape the context and bypass permission rules and hooks.** Upstream's other requirements still apply: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`, an accepted model and the server flag. Known gap: where the server turns on Code Mode's stricter check of model-written scripts, a function declared inside a top-level block (`if`, `try`) is refused; declare it at the top level of the script. After [y-cruce/claude-code](https://github.com/y-cruce/claude-code) 3e3ef73, f7065ea |
+
+## Environment variables
+
+This package and its patcher support the following environment variables.
+Set them in the shell, or in the `env` block of `settings.json` to apply them
+to every session. A variable marked **Requires patch** has no effect unless
+that patch from [`patcher/`](patcher/README.md#environment-variables) is
+applied.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CLAUDE_CLASSIFIER_MODEL` | unset (the conversation's model) | Model the auto-mode safety classifier uses to check tool calls, e.g. `claude-haiku-4-5-20251001`. **Requires patch** `classifier-model` |
+| `CLAUDE_CODE_ASR` | `1` | Set to `0` to send voice through the stock Anthropic transport, which needs a claude.ai login, instead of the cometix-asr addon. **Requires patch** `voice-asr-backend` |
+| `CLAUDE_CODE_COMPUTER_USE` | `0` | Set to `1` to enable Computer Use without the Max/Pro check or the server flag. Interactive sessions on macOS only. **Requires patch** `computer-use` |
+| `CLAUDE_CODE_CONTEXT_LIMIT` | unset (each model's own window) | Context window in tokens for every model, e.g. `400000`. Only a positive finite number takes effect. **Requires patch** `context-limit` |
+| `CLAUDE_CODE_FORK_VM_REEXEC` | unset | Internal; do not set. The launcher sets it when it restarts Node with `--experimental-vm-modules`, so a failed restart reports an error instead of looping |
+| `CLAUDE_CODE_NODE_UNSAFE_CODE_MODE` | `0` | Set to `1` to let Code Mode (the REPL tool) run on Node. Takes effect only together with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`; with `-p`, pass both through `--settings`. REPL scripts run in `node:vm`, which is not a security boundary |
+| `CLAUDE_CODE_NODE_UNSAFE_WORKFLOWS` | `0` | Set to `1` to let Dynamic Workflows run on Node. Workflow scripts run in `node:vm`, which is not a security boundary |
+| `COMETIX_ASR_TRACE_FILE` | unset (no trace) | Path to a JSONL file that records each voice session event by event, for diagnosing a missing transcript. **Requires patch** `voice-asr-backend` |
+| `COMETIX_DID` | unset (register once and cache the ID) | Registered cometix-asr device ID. When set, the addon skips registration at `log.snssdk.com` and writes no `~/.cache/cometix-asr/did.json`; a made-up ID fails authentication. **Requires patch** `voice-asr-backend` |
+| `EMBEDDED_SEARCH_TOOLS` | `false` | Set to `true` to route `find` and `grep` in Bash to bfs and ugrep instead of the Grep and Glob tools. See [Search tools](#search-tools) |
+| `FORK_PATCHES_STRICT` | `0` | Build time only. Set to `1` to fail the build when a fork pass (F2 and later) no longer matches, instead of skipping it with a warning |
+| `NO_PROXY` | unset | Comma-separated hosts that bypass the proxy configured in Claude Code's settings |
+| `NODE_COMPILE_CACHE` | `cometix-claude-code/node-compile-cache` in the user cache directory | Directory for Node's compile cache. The user cache directory is `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, and `$XDG_CACHE_HOME` (falling back to `~/.cache`) on Linux |
+| `NODE_DISABLE_COMPILE_CACHE` | `0` | Set to `1` to turn off Node's compile cache |
+| `USE_BUILTIN_RIPGREP` | `1` | Set to `0` to use `rg` from `PATH` instead of the bundled ripgrep |
 
 ## Releases
 
