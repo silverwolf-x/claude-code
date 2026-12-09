@@ -1436,6 +1436,23 @@ if (typeof globalThis.Bun === "undefined") {
     }
   }
 
+  // The ripgrep this package ships in vendor/ripgrep/<arch>-<platform>/, or
+  // null when USE_BUILTIN_RIPGREP turns it off or the binary is absent.
+  // Upstream's native build runs its own embedded rg; on Node that branch is
+  // dead (isStandaloneExecutable is false), so two places ask this instead:
+  //   P12 — the rg resolver itself, which on Windows since ~2.1.332 looks a
+  //         bare "rg" up on PATH without calling Bun.which;
+  //   Bun.which("rg") below — the path every build used before that.
+  // Read on each call; the resolver caches its own answer.
+  function vendorRipgrep() {
+    const flag = process.env.USE_BUILTIN_RIPGREP;
+    if (flag !== undefined && ["0", "false", "no", "off"].includes(String(flag).toLowerCase().trim())) return null;
+    const bin = process.platform === "win32" ? "rg.exe" : "rg";
+    const file = path.join(__dirname, "vendor", "ripgrep", process.arch + "-" + process.platform, bin);
+    return fs.existsSync(file) ? file : null;
+  }
+  globalThis.__ccVendorRipgrep = vendorRipgrep;
+
   globalThis.Bun = {
     version: "polyfill",
     revision: "polyfill",
@@ -1534,26 +1551,10 @@ if (typeof globalThis.Bun === "undefined") {
     JSONL: { parseChunk: null },
 
     which: (cmd) => {
-      // Vendor directory lookup for bundled binaries.
-      // Restores the semantics of USE_BUILTIN_RIPGREP:
-      //   unset/1/true (default) → prefer vendor rg, fall back to system PATH
-      //   0/false                → skip vendor, system PATH only
-      // In Bun SEA mode, builtin rg lived inside the multicall binary via
-      // Bun.isStandaloneExecutable. After SEA extraction for Node.js, the
-      // embedded branch never fires, so vendor lookup happens here instead.
+      // A bare rg resolves to the bundled copy first (see vendorRipgrep).
       if (cmd === "rg" || cmd === "rg.exe") {
-        const useBuiltin = process.env.USE_BUILTIN_RIPGREP;
-        const disabled = useBuiltin !== undefined &&
-          ["0", "false", "no", "off"].includes(String(useBuiltin).toLowerCase().trim());
-        if (!disabled) {
-          try {
-            const path = require("path");
-            const archDir = process.arch + "-" + process.platform;
-            const bin = process.platform === "win32" ? "rg.exe" : "rg";
-            const vendorPath = path.join(__dirname, "vendor", "ripgrep", archDir, bin);
-            if (fs.existsSync(vendorPath)) return vendorPath;
-          } catch {}
-        }
+        const vendored = vendorRipgrep();
+        if (vendored) return vendored;
       }
       // System PATH lookup (execFileSync avoids shell injection vs execSync)
       try {

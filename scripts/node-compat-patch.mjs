@@ -124,6 +124,20 @@ function esmNames(sourceType) {
 //  rather than a regex guessing at minified text that shifts between builds.
 // ──────────────────────────────────────────────
 
+// Every offset of `needle` in `code`, computed once per (code, needle): a
+// matcher runs on every node of a file, so a scan per node would be quadratic.
+const offsetCache = { code: null, byNeedle: new Map() };
+function offsetsOf(code, needle) {
+  if (offsetCache.code !== code) { offsetCache.code = code; offsetCache.byNeedle = new Map(); }
+  let list = offsetCache.byNeedle.get(needle);
+  if (!list) {
+    list = [];
+    for (let i = code.indexOf(needle); i !== -1; i = code.indexOf(needle, i + 1)) list.push(i);
+    offsetCache.byNeedle.set(needle, list);
+  }
+  return list;
+}
+
 export const MATCHERS = {
   // fileURLToPath("file:///home/runner/...")
   p1Paths: (node) =>
@@ -220,6 +234,25 @@ export const MATCHERS = {
     return body.includes('_cc_bin') && body.includes('command') && body.includes('return[');
   },
 
+  // The ripgrep resolver: a parameterless function that reads
+  // USE_BUILTIN_RIPGREP and builds the embedded config {…, argv0:"rg"}.
+  // A body that already calls the vendor helper is the rewrite, not the site.
+  p12: (node, _sourceType, code) => {
+    if (node.type !== 'FunctionDeclaration' || node.params.length !== 0) return false;
+    // Text gate before the subtree walk: every zero-parameter function in a
+    // 7MB chunk would otherwise walk its whole body.
+    const within = (s) => offsetsOf(code, s).some((i) => i > node.body.start && i < node.body.end);
+    if (!within('USE_BUILTIN_RIPGREP') || !within('argv0:')) return false;
+    let argv0 = false, envRead = false, patched = false;
+    walk(node.body, (n) => {
+      if (n.type === 'Property' && !n.computed && (n.key.name ?? n.key.value) === 'argv0' &&
+          n.value?.type === 'Literal' && n.value.value === 'rg') argv0 = true;
+      if (n.type === 'MemberExpression' && !n.computed && n.property?.name === 'USE_BUILTIN_RIPGREP') envRead = true;
+      if (n.type === 'MemberExpression' && !n.computed && n.property?.name === '__ccVendorRipgrep') patched = true;
+    });
+    return argv0 && envRead && !patched;
+  },
+
   // isStandalone() ? embedded(module, scan(), folder) : {module, folder} — the
   // source a built-in plugin's hooks module is loaded from. Matched on what
   // each branch carries rather than on names or arity: the fallback is an
@@ -261,7 +294,7 @@ export function astPatch(code, sourceType = 'script') {
   const ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType });
   const { REQ, DIR } = esmNames(sourceType);
   const replacements = [];
-  const stats = { p1Paths: 0, p1Requires: 0, p1Dirnames: 0, p2: false, p3: 0, p5: false, p7: false, p8: false, p9: 0, p10: 0, p11: 0 };
+  const stats = { p1Paths: 0, p1Requires: 0, p1Dirnames: 0, p2: false, p3: 0, p5: false, p7: false, p8: false, p9: 0, p10: 0, p11: 0, p12: 0 };
 
   walk(ast, (node) => {
     // P1: fileURLToPath("file:///home/runner/...") → __filename
@@ -466,6 +499,31 @@ export function astPatch(code, sourceType = 'script') {
       return;
     }
 
+    // P12: The ripgrep resolver prefers the bundled vendor/ripgrep binary
+    //
+    // The resolver picks, in order: system rg when USE_BUILTIN_RIPGREP is
+    // off; the binary's own embedded rg when Bun.isStandaloneExecutable; a
+    // bare "rg" looked up on PATH. Under Node the middle branch is dead, so
+    // the bundled rg was only reached because the PATH lookup went through
+    // Bun.which, which the polyfill answers with vendor/ripgrep. Windows
+    // builds since ~2.1.332 look a bare name up with their own PATH search
+    // instead, so the bundled rg went unused and Grep/Glob failed with
+    // "ripgrep not found on PATH" wherever rg was not installed.
+    //
+    // Fix: ask the polyfill first. globalThis.__ccVendorRipgrep() returns the
+    // bundled path, or null when USE_BUILTIN_RIPGREP turns it off or the
+    // binary is missing, in which case the resolver runs as upstream wrote
+    // it. The resolver caches its answer, so this runs once per config.
+    if (MATCHERS.p12(node, sourceType, code)) {
+      replacements.push({
+        start: node.body.start + 1,
+        end: node.body.start + 1,
+        replacement: '{let __ccRg=globalThis.__ccVendorRipgrep?.();if(__ccRg)return{mode:"system",command:__ccRg,args:[]}}',
+      });
+      stats.p12++;
+      return;
+    }
+
     // P7: Expose bundled HttpsProxyAgent as globalThis.__HttpsProxyAgent
     //
     // Bun's ws supports {proxy: url} natively; Node's ws does not.
@@ -538,6 +596,7 @@ export async function patchFile(inputPath, outputPath) {
   console.log(`[${s.p9 > 0 ? 'OK' : '! '}] P9: Package name ${s.p9 > 0 ? `rebranded (${s.p9} occurrences)` : 'no @anthropic-ai references found'}`);
   console.log(`[${s.p10 > 0 ? 'OK' : '--'}] P10: Patched ${s.p10} BunFS asset path${s.p10 === 1 ? '' : 's'} (chart/hljs/mermaid/payload)`);
   console.log(`[${s.p11 > 0 ? 'OK' : '--'}] P11: ${s.p11 > 0 ? 'built-in plugin hooks modules load from the embedded scan' : 'no built-in hooks module source found'}`);
+  console.log(`[${s.p12 > 0 ? 'OK' : '! '}] P12: ripgrep resolver ${s.p12 > 0 ? 'prefers the bundled vendor/ripgrep' : 'not found'}`);
 
   // AST validation
   try {
