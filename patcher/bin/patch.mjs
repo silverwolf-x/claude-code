@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { describeLayout } from '../core/layout.mjs';
 import { probe } from '../core/probe.mjs';
@@ -35,30 +35,40 @@ const info = (s) => console.log(`${C.blue}[>]${C.reset} ${s}`);
 
 const COMMANDS = ['list', 'check', 'apply', 'remove', 'restore', 'status', 'probe'];
 
-// The global node_modules, asked of npm once.
-function globalRoot() {
-  try {
-    // npm is npm.cmd on Windows, and Node refuses to spawn a .cmd without a
-    // shell (CVE-2024-27980), so there it has to go through one.
-    const win = process.platform === 'win32';
-    return execFileSync(win ? 'npm.cmd' : 'npm', ['root', '-g'],
-      { encoding: 'utf8', timeout: 5000, shell: win }).trim() || null;
-  } catch {
-    return null;
-  }
+// Global installs of each package, pnpm's first, then npm's. pnpm keeps every
+// global package in a directory of its own, so only its list knows where; npm
+// has one root. A package manager that is not installed contributes nothing.
+// Through a shell: both are .cmd shims on Windows, which Node will not spawn
+// without one (CVE-2024-27980). The commands are fixed strings.
+function globalInstalls(pkgs) {
+  const ask = (command) => {
+    try {
+      return execSync(command, { encoding: 'utf8', timeout: 5000 });
+    } catch {
+      return null;
+    }
+  };
+  const pnpmList = ask('pnpm list -g --json --depth 0');
+  const pnpmDeps = pnpmList ? JSON.parse(pnpmList)[0]?.dependencies ?? {} : {};
+  const npmRoot = ask('npm root -g')?.trim();
+  return new Map(pkgs.map((pkg) => [pkg, [
+    ...(pnpmDeps[pkg]?.path ? [pnpmDeps[pkg].path] : []),
+    ...(npmRoot ? [join(npmRoot, pkg)] : []),
+  ]]));
 }
 
 // Where a Claude Code install usually is. The patcher ships inside the
 // restore repo, so the common case is "the package this repo publishes".
 function findCli(explicit) {
   if (explicit) return explicit;
-  const npmRoot = globalRoot();
+  const pkgs = ['@cometix/claude-code', '@anthropic-ai/claude-code'];
+  const global = globalInstalls(pkgs);
   const candidates = [];
-  for (const pkg of ['@cometix/claude-code', '@anthropic-ai/claude-code']) {
+  for (const pkg of pkgs) {
     candidates.push(join(homedir(), '.claude/local/node_modules', pkg, 'cli.js'));
     candidates.push(join('/usr/local/lib/node_modules', pkg, 'cli.js'));
     candidates.push(join('/usr/lib/node_modules', pkg, 'cli.js'));
-    if (npmRoot) candidates.push(join(npmRoot, pkg, 'cli.js'));
+    for (const dir of global.get(pkg)) candidates.push(join(dir, 'cli.js'));
   }
   return candidates.find((p) => existsSync(p)) ?? null;
 }

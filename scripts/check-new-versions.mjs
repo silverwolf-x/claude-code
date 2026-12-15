@@ -4,7 +4,7 @@ import semver from 'semver';
 const FIRST_SEA_VERSION = '2.1.113';
 
 export async function checkNewVersions({ existing = [] } = {}) {
-  const allVersionsRaw = execFileSync('npm', [
+  const allVersionsRaw = execFileSync('pnpm', [
     'view', '@anthropic-ai/claude-code', 'versions', '--json',
   ], { encoding: 'utf8', timeout: 30_000 });
 
@@ -21,7 +21,7 @@ export async function checkNewVersions({ existing = [] } = {}) {
   const seaVersions = [];
   for (const v of candidates) {
     try {
-      const depsRaw = execFileSync('npm', [
+      const depsRaw = execFileSync('pnpm', [
         'view', `@anthropic-ai/claude-code@${v}`, 'optionalDependencies', '--json',
       ], { encoding: 'utf8', timeout: 15_000 });
       const deps = JSON.parse(depsRaw || '{}');

@@ -28,7 +28,7 @@ env:
 
 jobs:
   # Resolves the one version this run builds. Needs nothing from the repo:
-  # the runner's preinstalled node/npm and gh are enough.
+  # the runner's preinstalled curl, jq and gh are enough.
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -44,7 +44,7 @@ jobs:
         run: |
           VERSION="${INPUT_VERSION#v}"
           if [ -z "$VERSION" ]; then
-            VERSION=$(npm view @anthropic-ai/claude-code version)
+            VERSION=$(curl -fsSL https://registry.npmjs.org/@anthropic-ai/claude-code/latest | jq -r '.version // empty')
             if [ -z "$VERSION" ]; then
               echo "::error::Could not resolve the latest @anthropic-ai/claude-code version"
               exit 1
@@ -110,16 +110,13 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            patcher/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm ci --prefix patcher --ignore-scripts --no-audit --no-fund
-      - run: npm test
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm test
 
   # One job per platform: extraction and patching run one platform per
   # process, so splitting them across runners halves the build. Neither waits
@@ -136,11 +133,12 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
 
       - name: Build package
         run: |
@@ -175,7 +173,8 @@ jobs:
           path: dist/${{ needs.check.outputs.version }}/packages/${{ matrix.platform }}/
 
       # One self-contained tarball: main package and platform package merged,
-      # installable with `npm install -g <file>.tgz` without any @cometix
+      # installable with `pnpm add -g <file>.tgz` or `npm install -g <file>.tgz`
+      # without any @cometix
       # package on the registry.
       - name: Package release tarball
         run: |
@@ -196,8 +195,9 @@ jobs:
           path: artifacts/
           compression-level: 0
 
-  # Install each tarball the way a user would, on its own OS, and run it from
-  # outside the package directory to catch assets resolved against cwd.
+  # Install each tarball the way a user would, on its own OS, with pnpm and
+  # with npm, and run it from outside the package directory to catch assets
+  # resolved against cwd.
   verify:
     needs: [check, build]
     if: needs.check.outputs.version != ''
@@ -205,6 +205,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [linux-x64, win32-x64]
+        installer: [pnpm, npm]
     runs-on: ${{ matrix.platform == 'win32-x64' && 'windows-latest' || 'ubuntu-latest' }}
     defaults:
       run:
@@ -219,13 +220,16 @@ jobs:
       # writing the bundle's ~1500 files there was most of the install.
       # RUNNER_TEMP sits on the fast work disk.
       - name: Keep npm on the work disk
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.installer == 'npm'
         run: |
           P="$RUNNER_TEMP\\npm-global"
           mkdir -p "$P"
           echo "npm_config_prefix=$P" >> "$GITHUB_ENV"
           echo "npm_config_cache=$RUNNER_TEMP\\npm-cache" >> "$GITHUB_ENV"
           echo "$P" >> "$GITHUB_PATH"
+
+      - uses: pnpm/action-setup@v6
+        if: matrix.installer == 'pnpm'
 
       - uses: actions/setup-node@v7
         with:
@@ -240,7 +244,15 @@ jobs:
       - name: Install
         run: |
           TGZ="./artifacts/cometix-claude-code-${{ needs.check.outputs.version }}-${{ matrix.platform }}.tgz"
-          npm install -g "$TGZ" --no-audit --no-fund
+          if [ "${{ matrix.installer }}" = pnpm ]; then
+            pnpm add -g "$TGZ"
+            DIR=$(pnpm list -g --json --depth 0 | jq -r '.[0].dependencies["@cometix/claude-code"].path // empty')
+          else
+            npm install -g "$TGZ" --no-audit --no-fund
+            DIR="$(npm root -g)/@cometix/claude-code"
+          fi
+          test -f "$DIR/cli.js"
+          echo "CLI=$DIR/cli.js" >> "$GITHUB_ENV"
 
       - name: Run
         run: |
@@ -261,12 +273,12 @@ jobs:
       # with a regex and a division loads and runs. Nothing is sent to the API.
       - name: Smoke-test a fresh start and a plugin hooks module
         timeout-minutes: 5
-        run: node scripts/verify-runtime.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
+        run: node scripts/verify-runtime.mjs "$CLI"
 
       # A proxy set in settings must carry the model request (fork pass F3).
       # A build that skipped F3 passes this step with a warning.
       - name: Settings proxy
-        run: node scripts/verify-settings-proxy.mjs "$(npm root -g)/@cometix/claude-code/cli.js"
+        run: node scripts/verify-settings-proxy.mjs "$CLI"
 
   release:
     needs: [check, native, test, verify]
@@ -312,7 +324,7 @@ jobs:
 
           BODY=$(gh api "repos/anthropics/claude-code/releases/tags/v${VERSION}" --jq '.body' 2>/dev/null || echo "")
           NOTES=$(printf '%s\n\n%s\n\n%s' \
-            "Install (Node.js 24+): \`npm install -g ./cometix-claude-code-${VERSION}-<platform>.tgz\`" \
+            "Install (Node.js 24+): \`pnpm add -g ./cometix-claude-code-${VERSION}-<platform>.tgz\` (or \`npm install -g\` the same file)" \
             "Platforms: ${PLATFORMS//,/, }." \
             "$BODY")
 

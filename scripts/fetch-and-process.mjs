@@ -84,9 +84,9 @@ async function downloadFile(url, destPath) {
 const npmBinaryName = (platform) => (platform.startsWith('win32') ? 'claude.exe' : 'claude');
 
 function npmManifest(version) {
-  // Read the whole map: `npm view … time.2.1.294` takes the dots in the
+  // Read the whole map: `pnpm view … time.2.1.294` takes the dots in the
   // version for nested keys and prints nothing.
-  const times = JSON.parse(execFileSync('npm', ['view', '@anthropic-ai/claude-code', 'time', '--json'],
+  const times = JSON.parse(execFileSync('pnpm', ['view', '@anthropic-ai/claude-code', 'time', '--json'],
     { encoding: 'utf8', timeout: 30_000, maxBuffer: 10 * 1024 * 1024 }));
   const published = times[version] ?? 'unknown';
   const platforms = Object.fromEntries(SEA_PLATFORMS.map((p) => [p, { binary: npmBinaryName(p) }]));
@@ -96,7 +96,7 @@ function npmManifest(version) {
 async function downloadFromNpm(platform, version, binDir) {
   const spec = `@anthropic-ai/claude-code-${platform}@${version}`;
   console.log(`  ↓ ${spec}`);
-  const tgz = execFileSync('npm', ['pack', spec, '--pack-destination', binDir],
+  const tgz = execFileSync('pnpm', ['pack', spec, '--pack-destination', binDir],
     { encoding: 'utf8', timeout: 600_000 }).trim().split('\n').pop();
   const tgzPath = join(binDir, tgz);
   const binary = npmBinaryName(platform);
@@ -112,7 +112,7 @@ async function downloadFromNpm(platform, version, binDir) {
 async function downloadWrapper(version, tmpDir) {
   const wrapperDir = join(tmpDir, 'wrapper');
   await mkdir(wrapperDir, { recursive: true });
-  execFileSync('npm', ['pack', `@anthropic-ai/claude-code@${version}`, '--pack-destination', tmpDir],
+  execFileSync('pnpm', ['pack', `@anthropic-ai/claude-code@${version}`, '--pack-destination', tmpDir],
     { encoding: 'utf8', timeout: 60_000 });
   execFileSync('tar', ['xzf', join(tmpDir, `anthropic-ai-claude-code-${version}.tgz`),
     '-C', wrapperDir, '--strip-components=1']);
@@ -178,7 +178,7 @@ async function downloadSeccomp(tmpDir) {
   const secDir = join(tmpDir, 'sandbox-runtime');
   await mkdir(secDir, { recursive: true });
   console.log('  seccomp from @anthropic-ai/sandbox-runtime...');
-  execFileSync('npm', ['pack', '@anthropic-ai/sandbox-runtime', '--pack-destination', tmpDir],
+  execFileSync('pnpm', ['pack', '@anthropic-ai/sandbox-runtime', '--pack-destination', tmpDir],
     { encoding: 'utf8', timeout: 60_000 });
   const tgz = readdirSync(tmpDir).find(f => f.startsWith('anthropic-ai-sandbox-runtime-') && f.endsWith('.tgz'));
   if (!tgz) return null;
@@ -384,7 +384,7 @@ if (isMain) {
   }
 
   if (flags.latest || !flags.version) {
-    flags.version = execFileSync('npm', ['view', '@anthropic-ai/claude-code', 'version'],
+    flags.version = execFileSync('pnpm', ['view', '@anthropic-ai/claude-code', 'version'],
       { encoding: 'utf8', timeout: 15_000 }).trim();
     console.log(`Latest version: ${flags.version}`);
   }

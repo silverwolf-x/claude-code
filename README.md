@@ -10,10 +10,16 @@ Since v2.1.113 Anthropic ships Claude Code as native Bun binaries rather than No
 ## Install
 
 ```bash
+pnpm add -g https://github.com/silverwolf-x/claude-code/releases/latest/download/cometix-claude-code-win32-x64.tgz
+```
+
+Installs the latest Windows x64 build from this fork's releases. npm installs the same tarball:
+
+```bash
 npm install -g --allow-remote=all https://github.com/silverwolf-x/claude-code/releases/latest/download/cometix-claude-code-win32-x64.tgz
 ```
 
-Installs the latest Windows x64 build from this fork's releases. `--allow-remote=all` lifts npm's default refusal to install from a URL, for this one command only.
+`--allow-remote=all` lifts npm's default refusal to install from a URL, for this one command only.
 
 Requires **Node.js 24 or newer**. The bundle uses `using` / `await using` (explicit resource management), which earlier releases reject at parse time, and reads zstd-framed assets through `node:zlib`.
 
@@ -133,7 +139,7 @@ file to the bytes npm installed.
 
 ```bash
 git clone https://github.com/CometixSpace/claude-code.git
-cd claude-code/patcher && npm install
+cd claude-code/patcher && pnpm install
 node bin/patch.mjs                 # pick interactively
 node bin/patch.mjs apply --all     # or: apply <id...>, remove <id...>, restore
 ```

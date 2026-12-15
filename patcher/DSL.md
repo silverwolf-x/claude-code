@@ -13,7 +13,7 @@ Every example here is run by
 if one stops being true, a test fails.
 
 Commands are written `patcher …`, short for `node bin/patch.mjs …` run in
-`patcher/` after an `npm install` there.
+`patcher/` after a `pnpm install` there.
 
 ## From the script template to a declaration
 

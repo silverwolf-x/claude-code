@@ -5,7 +5,7 @@ One scanner shell, patches declared as data. Opt-in changes to an installed
 
 ```bash
 git clone https://github.com/CometixSpace/claude-code.git
-cd claude-code/patcher && npm install     # its own dependencies, not the repo's
+cd claude-code/patcher && pnpm install
 
 node bin/patch.mjs                        # the picker
 ```
