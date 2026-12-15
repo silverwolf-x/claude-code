@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as acorn from 'acorn';
+import { buildPolyfillModule } from './esm-chunk-patch.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -37,6 +39,10 @@ const DELIBERATE_GAPS = {
     'getPeerPid',           // as above
     'memoryPressureLevel',  // macOS memory-pressure source
     'waitForUrlEvent',      // native URL-scheme event pump
+    // Windows-native; the sites the scanner reads as unguarded degrade anyway:
+    'windowsFsAt',          // close() runs only after an open() made inside try
+    'windowsPolicyValue',   // registry policy read; both callers catch
+    'windowsProcessList',   // Toolhelp walk; behind typeof, or in Pan(), whose caller catches
   ]),
   unsafe: new Set([
     'setJITPolicy',         // Bun JIT tuning; no Node equivalent
@@ -79,15 +85,16 @@ function walk(node, visit) {
 // polyfill entry that breaks startup and one that quietly disables a
 // feature. Bun.ant is only ever reached through such guards, for instance,
 // while Bun.TOML.parse is not.
+const isBunTypeof = (n) => n?.type === 'UnaryExpression' && n.operator === 'typeof' &&
+  n.argument?.type === 'Identifier' && n.argument.name === 'Bun';
+const testsTypeofBun = (n) => n?.type === 'BinaryExpression' && (isBunTypeof(n.left) || isBunTypeof(n.right));
+const isBunRead = (n) => n?.type === 'MemberExpression' &&
+  n.object?.type === 'Identifier' && n.object.name === 'Bun';
+
 export function collectBunApis(code, sourceType = 'module') {
   const found = new Map();   // name → { guarded }
   if (!code.includes('Bun')) return found;
-  let ast;
-  try {
-    ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType });
-  } catch {
-    return found;
-  }
+  const ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType });
 
   const propName = (node) => (node.computed
     ? (node.property?.type === 'Literal' ? node.property.value : null)
@@ -103,7 +110,7 @@ export function collectBunApis(code, sourceType = 'module') {
         // One unguarded site is enough to make the API load-bearing.
         found.set(name, {
           guarded: prev ? prev.guarded && safe : safe,
-          members: prev?.members ?? new Set(),
+          members: prev?.members ?? new Map(),   // member → guarded
         });
       }
     }
@@ -117,14 +124,18 @@ export function collectBunApis(code, sourceType = 'module') {
       const ns = propName(node.object);
       const member = propName(node);
       if (typeof ns === 'string' && typeof member === 'string') {
-        const entry = found.get(ns) ?? { guarded: true, members: new Set() };
-        entry.members.add(member);
+        const entry = found.get(ns) ?? { guarded: true, members: new Map() };
+        const safe = guarded || node.optional === true || node.object.optional === true;
+        entry.members.set(member, (entry.members.get(member) ?? true) && safe);
         found.set(ns, entry);
       }
     }
     for (const key of Object.keys(node)) {
       const child = node[key];
       let g = guarded;
+      // typeof Bun>"u"?void 0:Bun.X — a read the caller then checks for undefined.
+      if (node.type === 'ConditionalExpression' && key !== 'test' &&
+          testsTypeofBun(node.test) && isBunRead(child)) g = true;
       if (node.type === 'TryStatement' && key === 'block') g = true;
       if (node.type === 'ChainExpression') g = true;
       if (node.type === 'UnaryExpression' && node.operator === 'typeof') g = true;
@@ -176,18 +187,24 @@ export function collectPolyfillApis(polyfillSource) {
 //  Scanning a tree
 // ──────────────────────────────────────────────
 
-export async function scanBunApis(extractDir, files, { sourceType = 'module' } = {}) {
+export async function scanBunApis(extractDir, files) {
   const used = new Map();   // api → { files, guarded, members }
   for (const rel of files) {
     const code = await readFile(join(extractDir, rel), 'utf8');
-    for (const [api, info] of collectBunApis(code, sourceType)) {
+    let apis;
+    try {
+      apis = collectBunApis(code, rel.endsWith('.cjs') ? 'script' : 'module');
+    } catch (e) {
+      throw new Error(`bun-api-coverage: cannot parse ${rel}: ${e.message}`);
+    }
+    for (const [api, info] of apis) {
       const prev = used.get(api);
       if (prev) {
         prev.files.push(rel);
         prev.guarded = prev.guarded && info.guarded;
-        for (const m of info.members) prev.members.add(m);
+        for (const [m, g] of info.members) prev.members.set(m, (prev.members.get(m) ?? true) && g);
       } else {
-        used.set(api, { files: [rel], guarded: info.guarded, members: new Set(info.members) });
+        used.set(api, { files: [rel], guarded: info.guarded, members: new Map(info.members) });
       }
     }
   }
@@ -200,44 +217,54 @@ export async function scanBunApis(extractDir, files, { sourceType = 'module' } =
 
   // Second-level names need the shim actually loaded — Bun.hash.xxHash64 is
   // attached with Object.assign, which reading the source cannot see.
+  const asked = Object.fromEntries([...used]
+    .filter(([api, { members }]) => defined.has(api) && members.size > 0)
+    .map(([api, { members }]) => [api, [...members.keys()]]));
   const shallow = [];
-  const live = loadPolyfillGlobals(polyfill);
-  if (live) {
-    for (const [api, { members, guarded }] of used) {
-      if (!defined.has(api) || members.size === 0) continue;
-      // Some entries are lazy getters that pull in a build-time bundle
-      // sitting beside the shipped polyfill, not beside the template. Here
-      // that module does not exist, and the namespace cannot be probed —
-      // the entry is present either way, which is what this check is for.
-      let ns;
-      try {
-        ns = live[api];
-      } catch {
-        continue;
-      }
-      const gaps = [...members]
-        .filter((m) => ns?.[m] === undefined && !isDeliberate(api, m))
-        .sort();
-      if (gaps.length) shallow.push({ api, members: gaps, guarded });
+  for (const [api, members] of Object.entries(probePolyfill(polyfill, asked))) {
+    const gaps = members.filter((m) => !isDeliberate(api, m)).sort();
+    for (const guarded of [false, true]) {
+      const group = gaps.filter((m) => used.get(api).members.get(m) === guarded);
+      if (group.length) shallow.push({ api, members: group, guarded });
     }
   }
 
   return { used, defined, missing, fatal, shallow };
 }
 
-// Evaluate the shim in a throwaway global so its real shape can be probed.
-// Returns null when that is not possible (missing optional deps, say), in
-// which case second-level checking is simply skipped.
-function loadPolyfillGlobals(source) {
+// Which of the asked members the loaded polyfill leaves undefined, per API.
+// The shim is loaded as it ships, bun-polyfill.mjs, in a child process: it
+// installs module hooks and patches ws, which do not belong in the build.
+// Some entries are lazy getters that pull in a build-time bundle sitting
+// beside the shipped polyfill, not in the temp dir; those namespaces cannot
+// be probed here and are left out, since the entry itself is present.
+function probePolyfill(source, asked) {
+  const dir = mkdtempSync(join(tmpdir(), 'cc-coverage-'));
   try {
-    const sandbox = { globalThis: undefined, require: createRequire(import.meta.url), Buffer, process };
-    sandbox.globalThis = sandbox;
-    const fn = new Function('globalThis', 'require', 'Buffer', 'process', source);
-    fn(sandbox, sandbox.require, Buffer, process);
-    return sandbox.Bun ?? null;
-  } catch {
-    return null;
+    const polyfill = join(dir, 'bun-polyfill.mjs');
+    writeFileSync(polyfill, buildPolyfillModule(source));
+    const probe = `await import(${JSON.stringify(pathToFileURL(polyfill).href)});
+const out = {};
+for (const [api, members] of Object.entries(${JSON.stringify(asked)})) {
+  let ns;
+  try { ns = Bun[api]; } catch { continue; }
+  out[api] = members.filter((m) => ns?.[m] === undefined);
+}
+process.stdout.write(JSON.stringify(out), () => process.exit(0));`;
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', probe],
+      { encoding: 'utf8', timeout: 60_000 }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Gaps that throw where they stand: an API or member the polyfill lacks,
+// reached with no guard in front of it.
+export function unguardedGaps({ fatal, shallow }) {
+  return [
+    ...fatal.map((api) => `Bun.${api}`),
+    ...shallow.filter((s) => !s.guarded).flatMap((s) => s.members.map((m) => `Bun.${s.api}.${m}`)),
+  ];
 }
 
 // Which extracted assets arrive zstd-framed. The loader sniffs the magic
@@ -257,7 +284,7 @@ export function formatCoverageReport({ used, missing, fatal, shallow = [] }, com
   const lines = [`  Bun APIs called: ${used.size}, polyfilled: ${used.size - missing.length}`];
   for (const api of missing) {
     const { files, guarded, members } = used.get(api);
-    const detail = members.size ? ` {${[...members].sort().join(', ')}}` : '';
+    const detail = members.size ? ` {${[...members.keys()].sort().join(', ')}}` : '';
     lines.push(`  [${guarded ? '--' : '!!'}] Bun.${api}${detail} — ${files.length} file(s), ` +
       `e.g. ${files[0]}${guarded ? '  (guarded, degrades)' : '  (unguarded)'}`);
   }

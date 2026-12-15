@@ -10,6 +10,7 @@ import { patchForkTree, formatForkReport } from './fork-patches.mjs';
 import { buildPlatformPackage } from './build-platform-package.mjs';
 import { buildMainPackage } from './build-main-package.mjs';
 import { verifyNodeCompat } from './verify-node-compat.mjs';
+import { scanBunApis, formatCoverageReport, unguardedGaps } from './bun-api-coverage.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -289,6 +290,17 @@ export async function fetchAndProcess({
       console.log(`  ✓ ${platform} — ${st.specifiers.toLocaleString()} specifiers, ` +
         `${st.literals} runtime paths, ${st.nodeFetch} node-fetch, ${st.importMeta} import.meta, ${st.leftover} leftover`);
       console.log(formatForkReport(await patchForkTree({ extractDir, entryRel, version })));
+      // A Bun API the polyfill lacks throws only once its code path runs, so
+      // check the patched tree against the polyfill before it ships.
+      const scripts = readdirSync(extractDir, { recursive: true })
+        .filter((f) => /\.(m?js|cjs)$/.test(f) && f !== 'bun-polyfill.mjs');
+      const coverage = await scanBunApis(extractDir, scripts);
+      console.log(formatCoverageReport(coverage));
+      const gaps = unguardedGaps(coverage);
+      if (gaps.length > 0) {
+        console.error(`  ✗ ${platform} — unguarded Bun APIs the polyfill lacks: ${gaps.join(', ')}`);
+        process.exit(1);
+      }
       extractions[platform] = { extractDir, entryRel, binPath };
     } else {
       // Single-CJS: one file in, one patched file out.
