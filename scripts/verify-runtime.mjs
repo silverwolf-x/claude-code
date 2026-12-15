@@ -145,7 +145,10 @@ function openTerminal({ file, args, cwd, env, cli }) {
     return { output: () => output, exit: () => exit, error: () => error, kill: () => child.kill('SIGKILL') };
   }
 
-  const nodePty = createRequire(join(dirname(cli), 'package.json'))('node-pty');
+  // From the real path, as Node resolves the package's own requires: a pnpm
+  // install reaches the package through a symlink, and its dependencies sit
+  // beside the target, not beside the link.
+  const nodePty = createRequire(join(realpathSync(dirname(cli)), 'package.json'))('node-pty');
   const pty = nodePty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 40, cwd, env });
   pty.onData((chunk) => { output += chunk; });
   pty.onExit((e) => { exit = { code: e.exitCode, signal: e.signal }; });
