@@ -1477,6 +1477,13 @@ if (typeof globalThis.Bun === "undefined") {
     // Terminal teardown polls for a late DA1 response.
     sleepSync: (ms) => { Atomics.wait(sleepCell, 0, 0, ms); },
 
+    // Node cannot read a promise's state synchronously, so every promise
+    // reports "pending" and peek hands it back, as Bun does for a pending
+    // one. Callers then await it and get the same value a tick later.
+    peek: Object.assign((value) => value, {
+      status: (value) => (util.types.isPromise(value) ? "pending" : "fulfilled"),
+    }),
+
     // Scaling and compression for pasted or attached images, plus the
     // clipboard readers. Loaded lazily: the module pulls in sharp's native
     // binding, which no command path needs unless an image shows up.
