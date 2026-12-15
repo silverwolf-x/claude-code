@@ -405,6 +405,43 @@ if (typeof globalThis.Bun === "undefined") {
   };
   bunHash.toString = () => "function hash() { [native code] }";
 
+  const hashBytes = (data) => (typeof data === "string" ? Buffer.from(data)
+    : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+    : Buffer.from(data));
+
+  // Real CRC-32: callers write it into gzip trailers and PNG chunks.
+  bunHash.crc32 = (data, seed = 0) => zlib.crc32(hashBytes(data), Number(seed));
+
+  // Real xxHash32 (the reference algorithm): callers compare digests of
+  // file lists and diff lines with one another.
+  bunHash.xxHash32 = function xxHash32(data, seed = 0) {
+    const P1 = 0x9E3779B1, P2 = 0x85EBCA77, P3 = 0xC2B2AE3D, P4 = 0x27D4EB2F, P5 = 0x165667B1;
+    const rotl = (x, r) => (x << r) | (x >>> (32 - r));
+    const round = (acc, lane) => Math.imul(rotl((acc + Math.imul(lane, P2)) | 0, 13), P1);
+    const b = hashBytes(data);
+    const s = Number(seed) >>> 0;
+    let i = 0;
+    let h;
+    if (b.length >= 16) {
+      let v1 = (s + P1 + P2) | 0, v2 = (s + P2) | 0, v3 = s | 0, v4 = (s - P1) | 0;
+      for (; i <= b.length - 16; i += 16) {
+        v1 = round(v1, b.readInt32LE(i));
+        v2 = round(v2, b.readInt32LE(i + 4));
+        v3 = round(v3, b.readInt32LE(i + 8));
+        v4 = round(v4, b.readInt32LE(i + 12));
+      }
+      h = (rotl(v1, 1) + rotl(v2, 7) + rotl(v3, 12) + rotl(v4, 18)) | 0;
+    } else {
+      h = (s + P5) | 0;
+    }
+    h = (h + b.length) | 0;
+    for (; i <= b.length - 4; i += 4) h = Math.imul(rotl((h + Math.imul(b.readInt32LE(i), P3)) | 0, 17), P4);
+    for (; i < b.length; i++) h = Math.imul(rotl((h + Math.imul(b[i], P5)) | 0, 11), P1);
+    h = Math.imul(h ^ (h >>> 15), P2);
+    h = Math.imul(h ^ (h >>> 13), P3);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+
   // Load Anthropic-compatible ink implementations (bundled from source)
   let _inkCompat = null;
   try { _inkCompat = require("./bun-ink-compat.cjs"); } catch {}
@@ -1453,6 +1490,56 @@ if (typeof globalThis.Bun === "undefined") {
   }
   globalThis.__ccVendorRipgrep = vendorRipgrep;
 
+  // Bun.Archive packs { path: contents } into a tar, gzipped on request. The
+  // container file fill uploads one and runs GNU tar -xzf on it, so this
+  // writes plain ustar, with a PAX record for any path over 100 bytes.
+  function tarEntry(name, data, type) {
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100);
+    header.write("0000644\0", 100);
+    header.write("0000000\0", 108);
+    header.write("0000000\0", 116);
+    header.write(data.length.toString(8).padStart(11, "0") + "\0", 124);
+    header.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, "0") + "\0", 136);
+    header.write("        ", 148);
+    header.write(type, 156);
+    header.write("ustar\0" + "00", 257);
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+    return [header, data, Buffer.alloc((512 - (data.length % 512)) % 512)];
+  }
+
+  function paxPath(name) {
+    const body = " path=" + name + "\n";
+    let len = Buffer.byteLength(body);
+    while (String(len).length + Buffer.byteLength(body) !== len) len = String(len).length + Buffer.byteLength(body);
+    return Buffer.from(len + body);
+  }
+
+  class BunArchive {
+    constructor(entries, options = {}) {
+      this._entries = entries;
+      this._options = options;
+    }
+    async bytes() {
+      const parts = [];
+      for (const [name, value] of Object.entries(this._entries)) {
+        const data = typeof value === "string" ? Buffer.from(value)
+          : value instanceof Blob ? Buffer.from(await value.arrayBuffer())
+          : ArrayBuffer.isView(value) ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+          : Buffer.from(value);
+        if (Buffer.byteLength(name) > 100) parts.push(...tarEntry("PaxHeader", paxPath(name), "x"));
+        parts.push(...tarEntry(name, data, "0"));
+      }
+      parts.push(Buffer.alloc(1024));
+      const tar = Buffer.concat(parts);
+      if (this._options.compress !== "gzip") return new Uint8Array(tar);
+      const level = this._options.level;
+      return new Uint8Array(zlib.gzipSync(tar, level === undefined ? {} : { level }));
+    }
+  }
+
   globalThis.Bun = {
     version: "polyfill",
     revision: "polyfill",
@@ -1483,6 +1570,21 @@ if (typeof globalThis.Bun === "undefined") {
     peek: Object.assign((value) => value, {
       status: (value) => (util.types.isPromise(value) ? "pending" : "fulfilled"),
     }),
+
+    main: process.argv[1] ? path.resolve(process.argv[1]) : "",
+
+    SHA256: {
+      hash: (data, encoding) => {
+        const digest = crypto.createHash("sha256")
+          .update(data instanceof ArrayBuffer ? new Uint8Array(data) : data).digest();
+        return typeof encoding === "string" ? digest.toString(encoding) : new Uint8Array(digest);
+      },
+    },
+
+    gzipSync: (data, options) => new Uint8Array(
+      zlib.gzipSync(data, options?.level === undefined ? {} : { level: options.level })),
+
+    Archive: BunArchive,
 
     // Scaling and compression for pasted or attached images, plus the
     // clipboard readers. Loaded lazily: the module pulls in sharp's native
