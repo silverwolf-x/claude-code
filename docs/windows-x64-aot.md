@@ -98,7 +98,7 @@ node scripts/verify-aot-behavior.mjs tmp/aot-demo/package/claude.exe tmp/aot-dem
 
 `2.1.348` 的[最终 Release dry-run](https://github.com/silverwolf-x/claude-code/actions/runs/49866231766) 中，`check`、`native` 和两组测试成功。Linux 和 Windows 的构建都以 `UNSUPPORTED_LAYOUT` 停止，因为 AOT 入口源码长度为零。`verify` 与 `release` 跳过，没有产出可安装包。
 
-推送 `b220a08` 后触发的[最新 Release dry-run](https://github.com/silverwolf-x/claude-code/actions/runs/49894081941) 解析到 `2.1.350`。`check`、`native` 和两组测试成功。Linux 和 Windows 的构建都以 `UNSUPPORTED_LAYOUT` 停止，因为 AOT 入口源码长度为零。`verify` 与 `release` 跳过。唯一上传的 artifact 是 `cometix-native`，不是 Claude Code 安装包。这验证了失败诊断和 fail-closed 路径，不算编译成功。
+当前远端提交 `50432ce` 上手动触发的[最新 Release dry-run](https://github.com/silverwolf-x/claude-code/actions/runs/49900988779) 解析到 `2.1.350`。`check`、`native` 和两组测试成功。Linux 和 Windows 的构建都以 `UNSUPPORTED_LAYOUT` 停止，因为 AOT 入口源码长度为零。`verify` 与 `release` 跳过。唯一上传的 artifact 是 `cometix-native`，不是 Claude Code 安装包。这验证了失败诊断和 fail-closed 路径，不算编译成功。
 
 ## 实包证据
 
