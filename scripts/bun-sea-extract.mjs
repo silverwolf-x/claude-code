@@ -3,7 +3,8 @@ import { join, dirname } from 'node:path';
 import lief from 'node-lief';
 
 const BUN_TRAILER = Buffer.from('\n---- Bun! ----\n');
-const OFFSETS_SIZE = 32; // 8(size_t) + 8(SP) + 4(u32) + 8(SP) + 4(padding) = 32 on 64-bit
+const OFFSETS_SIZE = 32;
+export const HAS_COMPILED_PROGRAM = 1 << 14;
 const MODULE_V1 = 36;
 const MODULE_V2 = 52;
 const MODULE_VERSIONS = [
@@ -65,6 +66,7 @@ function parseOffsets(buf, pos) {
     byteCount:    Number(buf.readBigUInt64LE(pos)),
     modulesPtr:   { offset: buf.readUInt32LE(pos + 8), length: buf.readUInt32LE(pos + 12) },
     entryPointId: buf.readUInt32LE(pos + 16),
+    flags:        buf.readUInt32LE(pos + 28),
   };
 }
 
@@ -93,7 +95,7 @@ function parseModuleEntry(bunData, offset, entrySize) {
 //  Parse bun data from section content
 // ──────────────────────────────────────────────
 
-function parseBunDataFromSection(sectionContent) {
+export function parseBunDataFromSection(sectionContent) {
   const prefix = detectSectionPrefix(sectionContent);
   if (!prefix) throw new Error('Section size prefix not recognized');
 
@@ -108,6 +110,9 @@ function parseBunDataFromSection(sectionContent) {
 
   const offsetsStart = bunData.length - OFFSETS_SIZE - BUN_TRAILER.length;
   const offsets = parseOffsets(bunData, offsetsStart);
+  if ((offsets.flags & HAS_COMPILED_PROGRAM) && offsets.byteCount !== offsetsStart) {
+    throw new Error('Invalid Bun AOT graph size');
+  }
 
   return { prefixSize: prefix.prefixSize, offsets, bunData };
 }
@@ -211,6 +216,7 @@ export async function extractBunSEA(binaryPath) {
     version,
     structSize,
     moduleCount: modules.length,
+    flags: offsets.flags,
     entryPointId: offsets.entryPointId,
     entryPointName: modules[offsets.entryPointId]?.name ?? null,
     dataSize: bunData.length,

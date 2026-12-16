@@ -9,6 +9,8 @@
   "scripts": {
     "extract": "node scripts/bun-sea-extract.mjs",
     "patch": "node scripts/node-compat-patch.mjs",
+    "patch:win": "node scripts/aot-patch.mjs",
+    "run:win": "node scripts/aot-run.mjs",
     "assemble": "node scripts/assemble-package.mjs",
     "process": "node scripts/fetch-and-process.mjs",
     "test": "node --test test/*.test.mjs patcher/test/*.test.mjs",

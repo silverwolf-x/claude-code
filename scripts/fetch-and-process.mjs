@@ -260,14 +260,15 @@ export async function fetchAndProcess({
     // Extract out of process: lief leaves ~1GB of native memory the JS heap
     // cannot reclaim, so eight platforms in one process exhaust the runner.
     // Exiting after each one hands it all back.
-    execFileSync(process.execPath, [
+    const extracted = execFileSync(process.execPath, [
       join(SCRIPT_DIR, 'extract-worker.mjs'), binPath, extractDir,
-    ], { stdio: ['ignore', 'pipe', 'inherit'], timeout: 600_000 });
+    ], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', timeout: 600_000 });
 
-    // Verify Node.js compatibility before patching
-    // v2.1.229+: embedded layout flattened, cli.js at extract root
-    const legacyCli = join(extractDir, 'src', 'entrypoints', 'cli.js');
-    const cliSrc = existsSync(legacyCli) ? legacyCli : join(extractDir, 'cli.js');
+    const { written, entryPath } = JSON.parse(extracted);
+    if (!written || !['cli.js', 'src/entrypoints/cli.js'].includes(entryPath)) {
+      throw new Error(`UNSUPPORTED_LAYOUT: ${platform} v${version}: wrote ${written} files, entry=${entryPath}`);
+    }
+    const cliSrc = join(extractDir, entryPath);
     const { compatible, fatal } = verifyNodeCompat(cliSrc, splitEsm);
     if (!compatible) {
       console.error(`  ✗ ${platform} — Node.js compat check failed (${fatal} fatal)`);

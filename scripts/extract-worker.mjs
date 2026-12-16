@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { extractBunSEA } from './bun-sea-extract.mjs';
+import { extractBunSEA, HAS_COMPILED_PROGRAM } from './bun-sea-extract.mjs';
 
 // Extraction runs in its own process. lief parses a 300MB+ binary into a
 // native object graph the JS heap cannot reclaim — after a full extraction
@@ -9,7 +9,6 @@ import { extractBunSEA } from './bun-sea-extract.mjs';
 // also keeps a native crash from taking the whole build down.
 //
 // Usage: node extract-worker.mjs <binary> <outDir>
-// Prints the extracted module count on success.
 
 const [binaryPath, extractDir] = process.argv.slice(2);
 if (!binaryPath || !extractDir) {
@@ -29,9 +28,17 @@ function decodeText(mod) {
 }
 
 const result = await extractBunSEA(binaryPath);
+const entry = result.modules[result.entryPointId];
+if (!entry?.contents?.length || (result.flags & HAS_COMPILED_PROGRAM)) {
+  const layout = result.flags & HAS_COMPILED_PROGRAM ? 'Bun AOT' : 'missing or empty JS entry';
+  throw new Error(`UNSUPPORTED_LAYOUT: ${binaryPath}: ${layout}, flags=0x${result.flags.toString(16)}, `
+    + `entry=${result.entryPointName ?? result.entryPointId}, bytes=${entry?.contents?.length ?? 0}. `
+    + 'Cannot build a Node CLI from this package.');
+}
 await mkdir(extractDir, { recursive: true });
 
 let written = 0;
+let entryPath;
 for (let idx = 0; idx < result.modules.length; idx++) {
   const mod = result.modules[idx];
   let name = mod.name;
@@ -44,6 +51,7 @@ for (let idx = 0; idx < result.modules.length; idx++) {
     const outPath = join(extractDir, name);
     await mkdir(dirname(outPath), { recursive: true });
     await writeFile(outPath, mod.loader === 'text' ? decodeText(mod) : mod.contents);
+    if (idx === result.entryPointId) entryPath = name;
     written++;
   }
   // Release each slice as it lands; every one is a view into the same
@@ -52,4 +60,4 @@ for (let idx = 0; idx < result.modules.length; idx++) {
   mod.sourcemap = null;
 }
 
-console.log(written);
+console.log(JSON.stringify({ written, entryPath }));

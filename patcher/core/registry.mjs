@@ -74,12 +74,7 @@ export function validate(patch, file) {
 }
 
 export async function loadPatches() {
-  let files;
-  try {
-    files = (await readdir(PATCH_DIR)).filter((f) => f.endsWith('.json')).sort();
-  } catch {
-    return [];
-  }
+  const files = (await readdir(PATCH_DIR)).filter(file => file.endsWith('.json')).sort();
 
   const patches = [];
   for (const file of files) {
