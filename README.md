@@ -40,8 +40,8 @@ The Node pipeline checks that the package has a JS entry before applying the ver
 |--------|----------|-------|
 | `single-cjs` | ≤ 2.1.241 | One ~28MB CommonJS bundle, patched as a single `cli.js` |
 | `split-esm` | 2.1.242 through 2.1.337 tested | An ESM entry plus chunks importing each other through Bun's virtual filesystem (`/$bunfs/root/`, or `B:/~BUN/root/` on Windows) |
-| `win32-x64` AOT | 2.1.339, .340, .341, .345, .346, .348 tested | No JS entry. See [Windows x64 AOT support and limits](docs/windows-x64-aot.md) for patch backends. Use `--all-supported` for a dry run of verified adapters. |
-| `linux-x64` AOT | 2.1.348 tested | No JS entry. No Linux AOT patcher is provided. |
+| `win32-x64` AOT | 2.1.339, .340, .341, .345, .346, .348, .349 tested | No JS entry. See [Windows x64 AOT support and limits](docs/windows-x64-aot.md) for patch backends. Use `--all-supported` for a dry run of verified adapters. |
+| `linux-x64` AOT | 2.1.348 tested, .349 observed | No JS entry. No Linux AOT patcher is provided. |
 
 The boundary was bisected against the official binaries: 2.1.241 embeds 15 modules, 2.1.242 embeds 1391.
 
