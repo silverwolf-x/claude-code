@@ -48,7 +48,6 @@ is set, so applying them is harmless on its own.
 | `file-read-limit` | Read accepts files up to 100k tokens instead of 25k | — | medium |
 | `context-limit` | Set the context window for any model | env `CLAUDE_CODE_CONTEXT_LIMIT` | medium |
 | `classifier-model` | Run the auto-mode safety classifier on a cheaper model | env `CLAUDE_CLASSIFIER_MODEL` | medium |
-| `chrome-local-socket` | Claude in Chrome over the local native host instead of the cloud bridge | — | medium |
 | `enable-limit-reset` | `/limit-reset` in the `/` menu, offering resets whatever the client flag says; its claim gets past `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | — | medium |
 | `classifier-fail-open` | Unreachable classifier asks instead of denying | — | high |
 | `transcript-dialog-replay` | Permission dialogs raised under Ctrl+O are no longer lost | — | high |
@@ -235,15 +234,6 @@ listening for them and were cancelled on the spot, leaving the tool at
 "Waiting…". Pending requests are now kept and shown by the next screen that
 listens — returning to the prompt brings the dialog up. Once answered, a
 request is not shown again.
-
-### chrome-local-socket
-
-The browser client always took the cloud WebSocket bridge, which needs OAuth,
-while the extension's native host listens on a local socket — so tool calls
-reported "Browser extension is not connected". This forces the local path and
-clears the bridge configuration. The bridge-only tools (`switch_browser`,
-`list_connected_browsers`, `select_browser`) then answer that they need a
-bridge connection — they cannot work over a socket.
 
 ### enable-limit-reset
 

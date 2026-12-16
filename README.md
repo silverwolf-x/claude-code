@@ -154,7 +154,6 @@ node bin/patch.mjs apply --all     # or: apply <id...>, remove <id...>, restore
 | `classifier-model` | `CLAUDE_CLASSIFIER_MODEL` runs the auto-mode classifier on a cheaper model |
 | `classifier-fail-open` | An unreachable classifier asks instead of denying |
 | `transcript-dialog-replay` | Permission dialogs raised under Ctrl+O are no longer lost |
-| `chrome-local-socket` | Claude in Chrome over the local native host, not the cloud bridge |
 | `unlock-ultracode` | `/effort ultracode` on models that only advertise max effort |
 | `enable-voice-mode` | Voice mode without claude.ai OAuth, plus a Voice mode row in `/config` |
 | `voice-asr-backend` | Transcription through the bundled cometix-asr addon: ByteDance Doubao cloud ASR, not on-device (`CLAUDE_CODE_ASR=0` opts out) |
