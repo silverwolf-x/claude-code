@@ -83,7 +83,7 @@ node scripts/verify-aot-behavior.mjs tmp/aot-demo/package/claude.exe tmp/aot-dem
 - `2.1.350` 的六个场景也通过同一 mock。原件读取 528/851 行，patched 副本读完并含末尾标记。显式设置 20,000 token 后，原件和副本都读取 422/851 行。context window 从 200,000 改为 456,789。模型请求 effort 从 `high` 改为 `xhigh`。
 - 同一 mock 中，原件的模型窗口为 200,000。设 `CLAUDE_CODE_CONTEXT_LIMIT=456789` 编译的副本窗口为 456,789。无效启动环境变量不会改变编译时数值。对 `claude-opus-4-6` 请求 `ultracode` 时，原件发出 `high`，副本发出 `xhigh`。
 - 保留期测试使用 1、14、45 和 11,000 天的记录。默认值下原件保留 1、14 天的记录，副本还保留 45 天记录。设 `cleanupPeriodDays: 7` 后，两者都只保留 1 天记录。
-- companion mod 的官方离线 plugin tests 在 `2.1.339`、`.340`、`.341`、`.345` 和 `.346` 上各 3/3 通过（总计 15/15），覆盖 mock 授权、请求方法/目标/认证、文本与 JSON 展示和 HTTP 错误。未调用真实 usage API。官方验证器警告 manifest 缺许可证，mod 只适合本地实验。`2.1.350` 已确认 mod 可生成并由 runner 加载，没有执行 `/limit-cards`。
+- companion mod 的离线 tests 在 `2.1.339`、`.340`、`.341`、`.345` 和 `.346` 上各 3/3 通过（总计 15/15），覆盖 mock 授权、请求方法/目标/认证、文本与 JSON 展示和 HTTP 错误。未调用真实 usage API。官方验证器警告 manifest 缺许可证，mod 只适合本地实验。`2.1.350` 的生成 handler 通过了本地测试，覆盖正常表格、JSON、无效参数、未授权与 HTTP 错误，均使用 mock API。未在 Claude 插件宿主或交互 TUI 中执行 `/limit-cards`。
 - `2.1.346` 工作区信任页测试未授权访问。原件按 `Ctrl+C` 再按 `Ctrl+D` 留在页面。副本提示 `Ctrl+D` 再退出。没有测试活跃会话中的 Ctrl+C 中断语义。`2.1.350` 未做交互 TUI 验收。
 
 ## 为什么 Release 失败
