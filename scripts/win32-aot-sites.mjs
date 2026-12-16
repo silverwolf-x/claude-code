@@ -1,7 +1,7 @@
-const allocate = '4d8b8da82500004d6314b94f8d4c11e04d8b5110498b';
-const allocateRax = `${allocate}4218493b4220`;
-const allocateRcx = `${allocate}4a18493b4a20`;
-const allocateRsi = `${allocate}7218493b7220`;
+function allocationPrefix(format) {
+  const table = format === 6 ? 'b8230000' : 'a8250000';
+  return `4d8b8d${table}4d6314b94f8d4c11e04d8b5110498b`;
+}
 const storeString = '458b9cbd000006004585db74094f8d1cde4c89';
 const loadString = new Map([
   [0xb9, '458b9c8d000006004585db74054b8d0cdec3'],
@@ -71,6 +71,9 @@ function lowerFallback(offset, right, edit) {
 export function recoverGlobalBindings(program) {
   const { code, sharedSize, constant, constantId, layout } = program;
   const { matches, operand, stub, find } = instructions(program);
+  const allocate = allocationPrefix(program.format);
+  const allocateRax = `${allocate}4218493b4220`;
+  const allocateRcx = `${allocate}4a18493b4a20`;
 
   function storeSlot(pos, register) {
     requireSite(code[pos] === 0xbf && stub(pos, storeString + register), 'unknown string store');
@@ -105,7 +108,8 @@ export function recoverGlobalBindings(program) {
   }
 
   let pos = start + 10;
-  while (pos < parentPos) {
+  const tail = program.format === 6 ? parentPos - 28 : parentPos;
+  while (pos < tail) {
     const opcode = code[pos];
     if (opcode === 0xbf) {
       store(storeSlot(pos, '58'), pos);
@@ -120,7 +124,14 @@ export function recoverGlobalBindings(program) {
       throw new Error(`AOT keybindings: unsupported instruction at code+${pos}`);
     }
   }
-  requireSite(pos === parentPos && fields.size === names.size, 'incomplete object initializer');
+  requireSite(pos === tail, 'misaligned bindings initializer');
+  if (program.format === 6) {
+    requireSite(matches(tail, 'c7400800000600b9') && stub(tail + 7, loadString.get(0xb9))
+      && matches(tail + 17, '48894870c7400c') && code.readInt32LE(tail + 24) === -shape,
+      'unexpected bindings shape transition');
+    store(code[tail + 20], tail + 7);
+  }
+  requireSite(fields.size === names.size, 'incomplete object initializer');
   const bindings = Object.fromEntries(Array.from(fields, ([key, field]) => [key, field.value]));
   const source = `(${JSON.stringify({ context: constant(operand(contextPos)), bindings })})`;
   function lower(node, edit) {
@@ -140,6 +151,7 @@ export function recoverReadLimit(program) {
   const { code, identifierId, layout, functionAt } = program;
   const { matches, operand, stub, find, staticName, fallbackValue } = instructions(program);
   const key = identifierId('defaultFileReadingLimits');
+  const allocateRsi = `${allocationPrefix(program.format)}7218493b7220`;
   const assignment = find('41ba00000000e8', key, 2, pos =>
     code[pos - 28] === 0xbf && stub(pos - 28, allocateRsi)
     && matches(pos - 18, '48895e') && matches(pos - 14, '488946'), 'defaultFileReadingLimits assignment');
@@ -196,7 +208,8 @@ export function recoverCleanupPeriod(program) {
 export function recoverContextLimit(program) {
   const { code, functionAt, siteName } = program;
   const { matches, operand, locate } = instructions(program);
-  const prologue = Buffer.from('55498b8598340000b91c0f0000488b14c84885d2744bbf', 'hex');
+  const lookup = program.format === 6 ? 'a8320000b9460f0000' : '98340000b91c0f0000';
+  const prologue = Buffer.from(`55498b85${lookup}488b14c84885d2744bbf`, 'hex');
   const reader = locate(prologue, pos => matches(pos + 54, '498b95') && code[pos + 61] === 0xbf
     && siteName(operand(pos + 22)) === 'DISABLE_COMPACT'
     && siteName(operand(pos + 61)) === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'context override reader');
