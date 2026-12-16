@@ -1,5 +1,10 @@
 import { instructions, requireSite } from './win32-aot-sites.mjs';
 
+const foldLayouts = new Map([
+  [5, { classifierCall: 565, scannerSize: 3306 }],
+  [6, { classifierCall: 456, scannerSize: 3338 }],
+]);
+
 const originalHelper = '418d46014883c4105bc3';
 const inlineHelper = 'b001ebf390535755ebb3';
 const settleTest = '807838078b40507502b00683f807';
@@ -13,7 +18,7 @@ function relative(next, target) {
   return bytes;
 }
 
-function toolClassifier(program) {
+function toolClassifier(program, { classifierCall }) {
   const { code, functionAt, layout, constantId, siteName } = program;
   const { matches, operand, stub, find, locate } = instructions(program);
   const helper = locate(Buffer.from('535755418d7e0ae8', 'hex'), pos =>
@@ -32,7 +37,7 @@ function toolClassifier(program) {
   const call = locate(Buffer.from('4c89ffe8', 'hex'), pos => matches(pos + 8, '85c0746a498b9d')
     && pos + 8 + code.readInt32LE(pos + 4) === helper + (expanded ? 91 : 0), 'classifier task check');
   const owner = functionAt(call);
-  requireSite(call === owner.start + 565 && matches(call + 55, 'bf') && matches(owner.start + 44, 'bf')
+  requireSite(call === owner.start + classifierCall && matches(call + 55, 'bf') && matches(owner.start + 44, 'bf')
     && matches(call + 65, '48c7403007000000418d560648895018488950204889502848895038488950404889504848c740500700000048894858'),
     'unexpected task tool classification');
   const standard = layout(operand(owner.start + 44)).names;
@@ -94,14 +99,14 @@ function admission(program, grouped) {
   return { expanded, changes };
 }
 
-function settleScanner(program, classifier, grouped) {
+function settleScanner(program, classifier, grouped, { scannerSize }) {
   const { code, functionAt, textOffset, siteName } = program;
   const { matches, operand, find } = instructions(program);
   const recap = find('bf00000000e8', textOffset('recap_fold'), 1, pos =>
     functionAt(pos).start === pos - 1446 && operand(pos + 403) === grouped, 'fold settle scanner');
   const owner = functionAt(recap);
   const { start } = owner;
-  requireSite(owner.end === start + 3306 && operand(start + 2711) === textOffset('redacted_thinking')
+  requireSite(owner.end === start + scannerSize && operand(start + 2711) === textOffset('redacted_thinking')
     && [[191, 'name'], [204, 'input'], [1991, 'messages'], [2128, 'input'], [2178, 'toolName']]
       .every(([delta, field]) => siteName(operand(start + delta)) === field), 'unexpected settle inputs');
   const changes = [];
@@ -117,10 +122,12 @@ function settleScanner(program, classifier, grouped) {
 }
 
 export function recoverFolding(program) {
+  const layout = foldLayouts.get(program.format);
+  requireSite(layout, 'unknown fold layout');
   const grouped = program.textOffset('grouped_tool_use');
-  const classifier = toolClassifier(program);
+  const classifier = toolClassifier(program, layout);
   const admit = admission(program, grouped);
-  const scanner = settleScanner(program, classifier.owner, grouped);
+  const scanner = settleScanner(program, classifier.owner, grouped, layout);
   const expanded = classifier.expanded;
   requireSite(admit.expanded === expanded && scanner.expanded === expanded, 'partial fold patch');
   const calls = ['classify(block.name,block.input,tools)', 'classify(message.toolName,input,tools)'];
