@@ -1,6 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import lief from 'node-lief';
+import { createRequire } from 'node:module';
+import { readWindowsBunSections } from './windows-bun.mjs';
 
 const BUN_TRAILER = Buffer.from('\n---- Bun! ----\n');
 const OFFSETS_SIZE = 32;
@@ -159,7 +160,8 @@ function readMagic(binaryPath) {
   return head;
 }
 
-function findBunSection(binaryPath) {
+async function findBunSection(binaryPath) {
+  const lief = createRequire(import.meta.url)('node-lief');
   lief.logging.disable();
 
   const rawBuf = readMagic(binaryPath);
@@ -183,6 +185,10 @@ function findBunSection(binaryPath) {
     basePath = BASE_PATH_WINDOWS;
     const bin = lief.parse(binaryPath);
     const sec = bin.getSection('.bun');
+    if (!sec && bin.getSection('.buncode')) {
+      const { content } = readWindowsBunSections(await readFile(binaryPath));
+      return { content, binFormat, basePath };
+    }
     if (!sec) throw new Error('PE: .bun section not found');
     return { content: Buffer.from(sec.content), binFormat, basePath };
   }
@@ -204,7 +210,7 @@ function findBunSection(binaryPath) {
 // ──────────────────────────────────────────────
 
 export async function extractBunSEA(binaryPath) {
-  const { content, binFormat, basePath } = findBunSection(binaryPath);
+  const { content, binFormat, basePath } = await findBunSection(binaryPath);
   const parsed = parseBunDataFromSection(content);
   const { offsets, bunData } = parsed;
   const { version, structSize, modules } = parseModules(offsets, bunData);

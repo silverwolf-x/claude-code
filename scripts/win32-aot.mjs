@@ -1,35 +1,9 @@
 import { HAS_COMPILED_PROGRAM, parseBunDataFromSection } from './bun-sea-extract.mjs';
-
-function requireFormat(valid, detail) {
-  if (!valid) throw new Error(`UNSUPPORTED_LAYOUT: ${detail}`);
-}
-
-function range(buffer, offset, size, label) {
-  requireFormat(Number.isSafeInteger(offset) && Number.isSafeInteger(size)
-    && offset >= 0 && size >= 0 && offset + size <= buffer.length, `${label} out of bounds`);
-  return buffer.subarray(offset, offset + size);
-}
-
-function bunSection(exe) {
-  requireFormat(exe.length >= 64 && exe.readUInt16LE() === 0x5a4d, 'expected Windows EXE');
-  const pe = range(exe, exe.readUInt32LE(60), 26, 'PE header');
-  requireFormat(pe.readUInt32LE() === 0x4550 && pe.readUInt16LE(4) === 0x8664
-    && pe.readUInt16LE(24) === 0x20b, 'expected PE32+ win32-x64');
-  const start = exe.readUInt32LE(60) + 24 + pe.readUInt16LE(20);
-  const sections = range(exe, start, pe.readUInt16LE(6) * 40, 'PE sections');
-  let result;
-  for (let pos = 0; pos < sections.length; pos += 40) {
-    if (sections.toString('latin1', pos, pos + 8) !== '.bun\0\0\0\0') continue;
-    const size = sections.readUInt32LE(pos + 8);
-    requireFormat(!result && size <= sections.readUInt32LE(pos + 16), 'invalid .bun section');
-    result = range(exe, sections.readUInt32LE(pos + 20), size, '.bun');
-  }
-  requireFormat(result, 'missing .bun section');
-  return result;
-}
+import { range, readWindowsBunSections, requireFormat } from './windows-bun.mjs';
 
 function compiledImage(exe) {
-  const { offsets, bunData } = parseBunDataFromSection(bunSection(exe));
+  const { content, code } = readWindowsBunSections(exe);
+  const { offsets, bunData } = parseBunDataFromSection(content);
   const { flags, byteCount, modulesPtr, entryPointId } = offsets;
   requireFormat(flags & HAS_COMPILED_PROGRAM, 'no Bun AOT program; use the JS extractor');
   requireFormat(!(flags & ~0x417f), `unknown Bun records (flags=0x${flags.toString(16)})`);
@@ -44,23 +18,33 @@ function compiledImage(exe) {
   const image = range(graph, record.readUInt32LE(), record.readUInt32LE(4), 'compiled image');
   requireFormat(record.readUInt32LE(8) > 0 && record.readUInt32LE(8) <= count
     && record.readUInt32LE() + image.length <= modulesPtr.offset, 'invalid compiled program');
-  requireFormat(image.length >= 576 && image.toString('latin1', 0, 8) === 'BUNAOT01'
-    && image.readBigUInt64LE(32) === BigInt(image.length) && image.readUInt32LE(72) === 5,
-    'expected BUNAOT01 format 5');
-  return image;
+  const format = code ? 6 : 5;
+  const sectionCount = code ? 28 : 27;
+  requireFormat(image.length >= 112 + sectionCount * 8 + 248 && image.toString('latin1', 0, 8) === 'BUNAOT01'
+    && image.readBigUInt64LE(32) === BigInt(image.length) && image.readUInt32LE(72) === format,
+    `expected BUNAOT01 format ${format}`);
+  if (code) {
+    requireFormat(image.byteOffset - exe.byteOffset + Number(image.readBigUInt64LE(40)) === code.offset
+      && image.readBigUInt64LE(64) === BigInt(code.size), 'mismatched .buncode mapping');
+  }
+  return { image, format, sectionCount };
 }
 
 export function openWindowsAot(exe) {
-  const image = compiledImage(exe);
+  const { image, format, sectionCount } = compiledImage(exe);
+  const sectionEnd = 112 + sectionCount * 8;
+  const counts = range(image, sectionEnd, 248, 'image metadata');
   const codeOffset = Number(image.readBigUInt64LE(40));
   const code = range(image, codeOffset, Number(image.readBigUInt64LE(48)), 'code');
-  const functionCount = image.readUInt32LE(328);
-  const functionEnd = image.readUInt32LE(336);
-  const sharedSize = image.readUInt32LE(344);
-  requireFormat(sharedSize < functionEnd && functionEnd <= code.length, 'invalid code ranges');
+  const functionCount = counts.readUInt32LE(0);
+  const functionEnd = counts.readUInt32LE(8);
+  const sharedSize = counts.readUInt32LE(16);
+  const executableSize = Number(image.readBigUInt64LE(64));
+  requireFormat(sharedSize < functionEnd && functionEnd <= executableSize && executableSize <= code.length,
+    'invalid code ranges');
   const sections = [];
-  let end = 576;
-  for (let pos = 112; pos < 328; pos += 8) {
+  let end = sectionEnd + counts.length;
+  for (let pos = 112; pos < sectionEnd; pos += 8) {
     const offset = image.readUInt32LE(pos);
     const bytes = image.readUInt32LE(pos + 4);
     requireFormat(offset >= end && offset + bytes <= codeOffset, 'invalid image section order');
@@ -73,21 +57,21 @@ export function openWindowsAot(exe) {
   const namesOfSites = sections[16];
   const headers = sections[17];
   const tables = sections[22];
-  const identifiers = image.readUInt32LE(556);
-  const placed = image.readUInt32LE(572);
+  const identifiers = counts.readUInt32LE(228);
+  const placed = counts.readUInt32LE(244);
   const stringCount = constants.length / 4 - placed;
   requireFormat(tables.length >= 412 && tables.readUInt32LE() === 0x44505943
     && tables.readUInt32LE(12) === stringCount && placed <= stringCount
     && namesOfSites.length === tables.readUInt32LE(20) * 2
-    && headers.length === image.readUInt32LE(560) * 8 && identifiers <= headers.length / 8,
+    && headers.length === counts.readUInt32LE(232) * 8 && identifiers <= headers.length / 8,
     'invalid program or string tables');
 
   const page = bytes => Math.ceil(bytes / 16384) * 16384;
   const bindings = Math.ceil((384 * 1024 + stringCount * 4) / 8) * 8;
   const methods = page(bindings + tables.readUInt32LE(16) * 24);
   const siteBase = methods + page(tables.readUInt32LE(24)) + page(tables.readUInt32LE(20) * 16);
-  const poolStart = image.readUInt32LE(368);
-  const pool = range(code, poolStart, image.readUInt32LE(372), 'numeric constants');
+  const poolStart = counts.readUInt32LE(40);
+  const pool = range(code, poolStart, counts.readUInt32LE(44), 'numeric constants');
   requireFormat(poolStart >= functionEnd, 'overlapping numeric constants');
 
   function table(index, stride) {
@@ -196,6 +180,6 @@ export function openWindowsAot(exe) {
     stringId: value => lookup(value, constant, 0, stringCount),
     identifierId: value => lookup(value, shortString, 1, identifiers),
     fileOffset: code.byteOffset - exe.byteOffset, functionCount, sourceCounts,
-    obfuscated: Boolean(image.readUInt32LE(376) & 1),
+    format, obfuscated: Boolean(counts.readUInt32LE(48) & 1),
   };
 }
