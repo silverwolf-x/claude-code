@@ -90,7 +90,9 @@ node scripts/verify-aot-behavior.mjs tmp/aot-demo/package/claude.exe tmp/aot-dem
 2. `scripts/fetch-and-process.mjs:249` 把所有 `>= 2.1.242` 都当 split ESM。`scripts/bun-sea-extract.mjs:63` 读到了入口 ID，却没有读 Bun 的编译标志。
 3. `scripts/extract-worker.mjs:43` 仅写非空模块，空入口被静默略过，仍以成功退出。父进程在 `scripts/fetch-and-process.mjs:262` 没有使用 worker 返回的数量，`:268` 只检查旧路径，默认新路径一定存在。`scripts/verify-node-compat.mjs:126` 读文件时才暴露问题。P12 和可选补丁尚未执行。
 
-修改前，同一 worker 分别对 `2.1.341` 和 `2.1.346` 分别写出 151 和 153 个文件，两种 `cli.js` 路径都不存在，调用 `verifyNodeCompat` 均得到同一行的 `ENOENT`。现有 worker 在写文件前检查入口和编译标志，父进程读取本次实际写出数量与入口，不再猜路径或误用旧目录。`2.1.341` 现在明确报 `UNSUPPORTED_LAYOUT: … Bun AOT, flags=0x417f, entry=B:/~BUN/root/cli, bytes=0`。`2.1.337` 写出 4,484 个文件且兼容检查 `fatal=0`。**这是明确诊断，不是恢复了新版 Node 发布。**
+修改前，同一 worker 处理 `2.1.341` 和 `2.1.346` 时分别写出 151 和 153 个文件，两种 `cli.js` 路径都不存在，调用 `verifyNodeCompat` 均得到同一行的 `ENOENT`。现有 worker 在写文件前检查入口和编译标志，父进程读取本次实际写出数量与入口，不再猜路径或误用旧目录。`2.1.341` 现在明确报 `UNSUPPORTED_LAYOUT: … Bun AOT, flags=0x417f, entry=B:/~BUN/root/cli, bytes=0`。`2.1.337` 写出 4,484 个文件且兼容检查 `fatal=0`。**这是明确诊断，不是恢复了新版 Node 发布。**
+
+推送 `cee6dce` 后实际触发的[最终 Release dry-run](https://github.com/silverwolf-x/claude-code/actions/runs/49865540455) 解析到 `2.1.348`。`check`、`native` 和两组测试成功。Linux 和 Windows 的构建都以 `UNSUPPORTED_LAYOUT` 停止，因为 AOT 入口源码长度为零。`verify` 与 `release` 跳过，Action 没有产出可安装包。这验证了失败诊断和 fail-closed 路径，不算编译成功。
 
 ## 实包证据
 
