@@ -19,6 +19,7 @@ const originals = new Map([
   ['80d2f1b12bd1934b9f288bed736e910388289075671e373a6dbfd6ae5aa1c806', '2.1.341'],
   ['80e6fb7edc7adc550fb0845e47e0b260ab1b94bd7a32c12e501966723a0da6e2', '2.1.345'],
   ['04bb534359956e47bd24441143fa86687b55054b6fc4ed7951ae7428589a655a', '2.1.346'],
+  ['1884bd6f1669c573bb158d6ccb9561fbd0f041f24eb67fa0897cca8c02c8c3fa', '2.1.348'],
 ]);
 const adapters = new Map([
   ['cleanup-period', { site: 'usage-site', recover: recoverCleanupPeriod }],

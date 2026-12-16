@@ -5,7 +5,9 @@
 
 Claude Code restored for Node.js — extracted from the official Bun SEA binaries and patched to run on the Node.js runtime.
 
-Since v2.1.113 Anthropic ships Claude Code as native Bun binaries rather than Node-runnable JavaScript. This project unpacks them and reassembles a standard npm package.
+Since v2.1.113 Anthropic ships Claude Code as native Bun binaries rather than Node-runnable JavaScript. This project unpacks builds that still embed JavaScript and reassembles a standard npm package.
+
+On Windows x64, 2.1.337 is the last verified Node build here. Starting with 2.1.339, the tested Windows packages contain AOT code instead of a JS entry point. The separate [experimental AOT patcher](docs/windows-x64-aot.md) currently has six verified native patch adapters and one companion mod. It does not recover a runnable `cli.js` or support every legacy patch. It defaults to a dry run. Modified EXE copies lose their valid Authenticode signature, and the experimental path is not wired into release CI.
 
 ## Install
 
@@ -32,12 +34,14 @@ Requires **Node.js 24 or newer**. The bundle uses `using` / `await using` (expli
 
 ## Bundle layouts
 
-The upstream binary has changed shape twice, so the pipeline picks its path by version:
+The Node pipeline checks that the package has a JS entry before applying the version-specific rewrites:
 
 | Layout | Versions | Shape |
 |--------|----------|-------|
 | `single-cjs` | ≤ 2.1.241 | One ~28MB CommonJS bundle, patched as a single `cli.js` |
-| `split-esm` | ≥ 2.1.242 | A ~20KB ESM entry plus ~1400–1800 modules importing each other through Bun's virtual filesystem (`/$bunfs/root/`, or `B:/~BUN/root/` on Windows) |
+| `split-esm` | 2.1.242 through 2.1.337 tested | An ESM entry plus chunks importing each other through Bun's virtual filesystem (`/$bunfs/root/`, or `B:/~BUN/root/` on Windows) |
+| `win32-x64` AOT | 2.1.339, .340, .341, .345, .346, .348 tested | No JS entry. See [Windows x64 AOT support and limits](docs/windows-x64-aot.md) for patch backends. Use `--all-supported` for a dry run of verified adapters. |
+| `linux-x64` AOT | 2.1.348 tested | No JS entry. No Linux AOT patcher is provided. |
 
 The boundary was bisected against the official binaries: 2.1.241 embeds 15 modules, 2.1.242 embeds 1391.
 
